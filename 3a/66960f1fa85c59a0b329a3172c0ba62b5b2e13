@@ -1,0 +1,20 @@
+master-findings.md
+  s_e90c067be90964::t_84c167a91bc4c1 5,44-55,74,82,90,101,110,119,128,137,146,155,165,174,184,193,203,210-218
+  s_e90c067be90964::t_cfd3890dff470b 219
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "3a66960f1fa85c59a0b329a3172c0ba62b5b2e13",
+  "prompts": {},
+  "sessions": {
+    "s_e90c067be90964": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2a598-6338-7663-9911-803143014014",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KjellKod <kjell.hedstrom@gmail.com>"
+    }
+  }
+}
