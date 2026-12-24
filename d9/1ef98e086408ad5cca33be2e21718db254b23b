@@ -1,0 +1,19 @@
+master-findings.md
+  s_81f861573c8d52::t_b620a96ddfdcb6 1-222
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "d91ef98e086408ad5cca33be2e21718db254b23b",
+  "prompts": {},
+  "sessions": {
+    "s_81f861573c8d52": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "114ca0a1-bfa0-473a-9641-d66907cfcd2f",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "KjellKod <kjell.hedstrom@gmail.com>"
+    }
+  }
+}
