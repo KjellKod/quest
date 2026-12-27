@@ -123,9 +123,18 @@ def resolve_shared_quest_dir(workdir: Path) -> Path | None:
     if common.name == ".git":
         return common.parent / ".quest"
     worktree = run_git(workdir, "config", "--get", "core.worktree", check=False)
-    if not worktree:
-        raise ValueError("Cannot identify the primary checkout for shared Quest state")
-    return (common / worktree).resolve() / ".quest"
+    if worktree:
+        return (common / worktree).resolve() / ".quest"
+
+    # --separate-git-dir may place metadata outside the main checkout.
+    for candidate in ((workdir / ".quest").resolve().parent, common.parent):
+        if candidate != workdir and is_git_repo(candidate):
+            if (
+                Path(run_git(candidate, "rev-parse", "--absolute-git-dir")).resolve()
+                == common
+            ):
+                return candidate / ".quest"
+    raise ValueError("Cannot identify the primary checkout for shared Quest state")
 
 
 def _unique_destination(path: Path) -> Path:
@@ -495,7 +504,7 @@ def main() -> int:
 
         quest_symlink = combine_quest_symlink_outcomes(
             current_quest_symlink,
-            ensure_shared_quest_symlink(repo_root, worktree_path),
+            apply_quest_symlink(worktree_path / ".quest", owner / ".quest"),
         )
 
         payload = build_result(

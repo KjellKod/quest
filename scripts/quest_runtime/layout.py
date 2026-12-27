@@ -126,10 +126,11 @@ def snapshot_settings(quest_dir: Path, installation: Path) -> Path:
     if settings is None:
         defaults = read_settings(installation / ".ai/allowlist.json") or {}
         settings = {
-            "models": defaults.get("models"),
+            "models": defaults.get("models", {}),
             "effort": defaults.get("effort"),
             "auto_approve_phases": {"implementation": False},
         }
+    settings.setdefault("models", {})
     for key in ("models", "effort"):
         if not isinstance(settings.get(key), dict):
             raise ValueError(f"Expected {key} to be an object in .ai/allowlist.json")

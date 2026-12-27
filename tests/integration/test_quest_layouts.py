@@ -453,3 +453,19 @@ def test_submodule_owns_policy_and_journal_outside_git_metadata(tmp_path):
     assert not (parent / ".git/modules/.quest").exists()
     with pytest.raises(ValueError):
         layout.quest_owner(parent / ".git/modules/.quest/old")
+
+
+@pytest.mark.parametrize("has_settings", [True, False])
+def test_chooser_allows_omitted_model_overrides(tmp_path, has_settings):
+    settings = json.loads((ROOT / ".ai/allowlist.json").read_text())
+    del settings["models"]
+    write(tmp_path / ".ai/allowlist.json", settings)
+    owner = tmp_path if has_settings else tmp_path / "child"
+    q = owner / ".quest/sample"
+    snapshot = json.loads(layout.snapshot_settings(q, tmp_path).read_text())
+    write_default_from_allowlist(
+        q / "orchestration.json", snapshot["models"], effort=snapshot["effort"]
+    )
+    assert (
+        json.loads((q / "orchestration.json").read_text())["models"] == DEFAULT_MODELS
+    )
