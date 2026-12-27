@@ -4,4 +4,4 @@ description: Multi-agent quest orchestration. Plans, reviews, builds, and fixes 
 user-invocable: true
 ---
 
-Read and follow the instructions in `.skills/quest/SKILL.md`.
+Read and follow the instructions in `.skills/quest/SKILL.md`. Resolve that path from the installation containing this wrapper (three directories above its folder), even when the task runs in another repository.

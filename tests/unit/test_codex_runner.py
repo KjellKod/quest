@@ -939,3 +939,14 @@ def test_role_invalid_effort_does_not_launch(cli, monkeypatch, effort):
     assert result["result_kind"] == "precondition_failed"
     assert "Reconfigure" in result["message"]
     assert not (cli / "CAPTURE").exists()
+
+
+def test_role_uses_starting_installation_from_another_workspace(cli, monkeypatch):
+    quest, _, _ = role_fixture(cli, monkeypatch)
+    other = cli / ".skills/quest/agents/builder.md"
+    other.parent.mkdir(parents=True)
+    other.write_text("Other installation")
+    assert run_role(cli, quest)["result_kind"] == "complete"
+    prompt = json.loads((cli / "CAPTURE").read_text())["prompt"]
+    assert str(ROOT / ".skills/quest/agents/builder.md") in prompt
+    assert str(quest) in prompt

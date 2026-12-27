@@ -74,26 +74,9 @@ accept its self-update when making this transition.
 
 ## Mode 2 — Outside-In (referenced)
 
-One canonical Quest install (e.g. `~/ws/extra/quest/`) holds the skill
-and scripts. Projects carry **only `.quest/` state**; the orchestrator
-reads the skill from the canonical install.
+A parent installation can coordinate work in multiple repositories and ordinary directories under it. A quest started in one embedded repository can also edit another project in scope. Start from a known installation. A globally copied skill wrapper alone does not supply the runtime.
 
-There is **no dedicated installer flag** for this mode today. You set it
-up by host-specific means:
-
-- **Claude Code:** run the agent from the canonical Quest checkout, or
-  install Quest's skill at the user level (`~/.claude/skills/`) so it is
-  discoverable in every repo. The in-repo installer does *not* do this
-  for you.
-- **Codex:** install Quest as a global Codex skill — still a *copy* into
-  `~/.codex/skills/`, not a live reference. The in-repo installer does not
-  do this for you.
-
-> Caveat: a user-level/global skill install is still a copy that you
-> update in one place — it is "outside-in" relative to each *project*,
-> not a single live source the orchestrator reads in place. A true
-> read-from-canonical setup means literally running the agent inside the
-> canonical checkout.
+The starting installation provides the helpers and role instructions. The originating workspace owns policy, saved settings and the single `.quest/` directory. A secondary checkout keeps its own code rules, permissions and tests. Its installed Quest, if any, does not take over. Targets need no duplicate state or setup. The installer has no dedicated outside-in flag.
 
 **Strengths**
 - Single place to update; the change reaches every project the next time

@@ -280,3 +280,18 @@ def test_manifest_validator_does_not_scan_repo_tests() -> None:
         "The manifest validator must not require repo tests to be installed: "
         + ", ".join(leaked_patterns)
     )
+
+
+def test_strict_checks_new_runtime_helper_without_claiming_host_files(tmp_path):
+    helper = tmp_path / "scripts/quest_new_helper.py"
+    helper.parent.mkdir()
+    helper.touch()
+    (tmp_path / ".quest-manifest").write_text("[copy-as-is]\n")
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    subprocess.run(["git", "add", "scripts"], cwd=tmp_path, check=True)
+    command = ["bash", str(_repo_root() / "scripts/quest_validate-manifest.sh")]
+    subprocess.run([*command, "--installed"], cwd=tmp_path, check=True)
+    result = subprocess.run(
+        [*command, "--strict"], cwd=tmp_path, capture_output=True, text=True
+    )
+    assert result.returncode == 1 and "quest_new_helper.py" in result.stdout

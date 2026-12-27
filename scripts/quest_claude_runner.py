@@ -20,6 +20,7 @@ import time
 from pathlib import Path
 
 from quest_runtime.artifacts import expected_artifacts_for_role
+from quest_runtime.layout import quest_owner
 from quest_runtime.orchestration import effort_for_role, runtime_for_model
 from quest_runtime.claude_runner import (
     DEFAULT_BG_RUNNER_SCRIPT,
@@ -149,7 +150,9 @@ def main() -> int:
             agent=args.agent,
             artifact_subset=args.artifact_subset,
         )
-        saved_path = resolve_path(args.cwd, args.quest_dir) / "orchestration.json"
+        quest = resolve_path(args.cwd, args.quest_dir)
+        owner = quest_owner(quest)
+        saved_path = quest / "orchestration.json"
         saved = json.loads(saved_path.read_text(encoding="utf-8"))
         if not isinstance(saved, dict):
             raise ValueError("Saved orchestration.json must be an object.")
@@ -170,13 +173,17 @@ def main() -> int:
         persona = args.agent
         if args.agent.startswith(("plan-reviewer-", "code-reviewer-")):
             persona = args.agent.rsplit("-", 1)[0]
-        if not (installation_root / ".claude" / "agents" / f"{persona}.md").is_file():
+        role_file = installation_root / ".skills/quest/agents" / f"{persona}.md"
+        wrapper = installation_root / ".claude/agents" / f"{persona}.md"
+        if not wrapper.is_file() or not role_file.is_file():
             raise ValueError(
                 f"Missing installed Claude role {persona}; reinstall Quest."
             )
         role_context = (
             f"Your Quest role is {args.agent}. Quest installation root: {installation_root}. "
+            f"Read your role instructions at {role_file}. "
             f"Resolve .skills/ references in your role instructions under that installation root. "
+            f"Resolve scripts/quest_* there too. Quest owner: {owner}. "
             f"Source workspace: {resolve_path(args.cwd, '.')}. "
             f"Quest artifacts: {resolve_path(args.cwd, args.quest_dir)}. "
             "Use the current phase prompt's slot-specific artifact paths."

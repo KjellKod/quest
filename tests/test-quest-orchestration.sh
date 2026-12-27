@@ -1012,11 +1012,7 @@ test_all_true_and_all_false_approval_groups_keep_presentation_mandatory() {
   for setting in true false; do
     tmpdir=$(mktemp -d)
     git -C "$tmpdir" init -q || { rm -rf "$tmpdir"; return 1; }
-    mkdir -p "$tmpdir/scripts" "$tmpdir/.ai" "$tmpdir/quest"
-    cp "$REPO_ROOT/scripts/quest_validate-quest-state.sh" "$tmpdir/scripts/" || {
-      rm -rf "$tmpdir"
-      return 1
-    }
+    mkdir -p "$tmpdir/.ai" "$tmpdir/.quest/example"
     python3 - "$tmpdir" "$setting" <<'PY'
 import json
 import sys
@@ -1036,7 +1032,7 @@ approval_keys = (
     json.dumps({"auto_approve_phases": {key: enabled for key in approval_keys}}),
     encoding="utf-8",
 )
-quest = root / "quest"
+quest = root / ".quest/example"
 (quest / "state.json").write_text(
     json.dumps(
         {
@@ -1126,7 +1122,7 @@ for name, next_role in (
     encoding="utf-8",
 )
 PY
-    output=$(cd "$tmpdir" && bash scripts/quest_validate-quest-state.sh quest building 2>&1)
+    output=$(cd "$tmpdir" && bash "$REPO_ROOT/scripts/quest_validate-quest-state.sh" .quest/example building 2>&1)
     rc=$?
     if [ "$rc" -eq 0 ] || ! printf '%s' "$output" | grep -q 'Invalid transition: plan_reviewed -> building'; then
       echo "approval group=$setting phase=plan_reviewed bypassed mandatory presentation"
@@ -1134,12 +1130,12 @@ PY
       return 1
     fi
 
-    python3 "$STATE_SCRIPT" --quest-dir "$tmpdir/quest" --transition presenting --status in_progress --expect-phase plan_reviewed >/dev/null || {
+    python3 "$STATE_SCRIPT" --quest-dir "$tmpdir/.quest/example" --transition presenting --status in_progress --expect-phase plan_reviewed >/dev/null || {
       echo "approval group=$setting failed mandatory presentation entry"
       rm -rf "$tmpdir"
       return 1
     }
-    python3 "$STATE_SCRIPT" --quest-dir "$tmpdir/quest" --transition presentation_complete --status complete --expect-phase presenting >/dev/null || {
+    python3 "$STATE_SCRIPT" --quest-dir "$tmpdir/.quest/example" --transition presentation_complete --status complete --expect-phase presenting >/dev/null || {
       echo "approval group=$setting failed explicit presentation approval"
       rm -rf "$tmpdir"
       return 1
@@ -1148,19 +1144,19 @@ PY
     local implementation
     implementation=$(jq -r '.auto_approve_phases.implementation' "$tmpdir/.ai/allowlist.json")
     if [ "$implementation" = false ]; then
-      [ "$(jq -r '.phase' "$tmpdir/quest/state.json")" = presentation_complete ] || {
+      [ "$(jq -r '.phase' "$tmpdir/.quest/example/state.json")" = presentation_complete ] || {
         echo "approval group=$setting did not stop for conditional Build approval"
         rm -rf "$tmpdir"
         return 1
       }
     fi
 
-    python3 "$STATE_SCRIPT" --quest-dir "$tmpdir/quest" --transition building --status in_progress --expect-phase presentation_complete >/dev/null || {
+    python3 "$STATE_SCRIPT" --quest-dir "$tmpdir/.quest/example" --transition building --status in_progress --expect-phase presentation_complete >/dev/null || {
       echo "approval group=$setting failed Build after required approvals"
       rm -rf "$tmpdir"
       return 1
     }
-    [ "$(jq -r '.phase' "$tmpdir/quest/state.json")" = building ] || {
+    [ "$(jq -r '.phase' "$tmpdir/.quest/example/state.json")" = building ] || {
       echo "approval group=$setting did not enter Build"
       rm -rf "$tmpdir"
       return 1

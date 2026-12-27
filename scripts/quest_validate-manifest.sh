@@ -103,32 +103,8 @@ EXPECTED_PATTERNS=(
   ".claude/hooks/*.sh"
   ".claude/skills/*/*.md"
   "docs/guides/quest_setup.md"
-  "scripts/quest_allowlist_matcher.py"
-  "scripts/quest_claude_bg_run.py"
-  "scripts/quest_claude_bridge.py"
-  "scripts/quest_claude_probe.py"
-  "scripts/quest_claude_runner.py"
-  "scripts/quest_backfill_journal.py"
-  "scripts/quest_complete.py"
-  "scripts/quest_preflight.sh"
-  "scripts/quest_pr_shepherd_annotate_scope.py"
-  "scripts/quest_pr_shepherd_checkout.py"
-  "scripts/quest_pr_shepherd_collect_intake.py"
-  "scripts/quest_pr_shepherd_fetch_failed_logs.py"
-  "scripts/quest_pr_shepherd_post_reply.py"
-  "scripts/quest_pr_sync_default_branch.py"
-  "scripts/quest_review_intelligence.py"
-  "scripts/quest_select_tests.py"
-  "scripts/quest_startup_branch.py"
-  "scripts/quest_state.py"
-  "scripts/quest_celebrate/*.py"
-  "scripts/quest_celebrate/*.sh"
-  "scripts/quest_validate-handoff-contracts.sh"
-  "scripts/quest_validate-manifest.sh"
-  "scripts/quest_validate-quest-config.sh"
-  "scripts/quest_validate-quest-state.sh"
-  "scripts/quest_checks/*.py"
-  "scripts/quest_runtime/*.py"
+  "scripts/quest_*.py"
+  "scripts/quest_*.sh"
 )
 
 if [ "$STRICT_MODE" = "1" ]; then
@@ -136,6 +112,9 @@ if [ "$STRICT_MODE" = "1" ]; then
   # for distribution completeness. Prune nested git worktrees so their files
   # do not masquerade as source-repository content.
   FOUND_FILES=""
+  if [ -e .git ]; then
+    FOUND_FILES=$(git ls-files -- 'scripts/quest_*')
+  fi
   for pattern in "${EXPECTED_PATTERNS[@]}"; do
     matches=$(find . \
       -type d \( -path './.claude/worktrees' -o -path './.worktrees' -o -path './.git' \) -prune -o \
@@ -154,9 +133,13 @@ if [ "$STRICT_MODE" = "1" ]; then
   while IFS= read -r file; do
     [ -z "$file" ] && continue
     # Retained for Quest-local use only; sibling skills still require inventory.
-    [ "$file" = ".skills/ci-code-reviewer/SKILL.md" ] && continue
+    case "$file" in
+      .skills/ci-code-reviewer/SKILL.md|scripts/quest_dashboard/*|scripts/quest_check_checksum_drift.py) continue ;;
+      # The installer always includes itself outside the manifest.
+      scripts/quest_installer.sh) continue ;;
+    esac
 
-    if ! echo "$MANIFEST_FILES" | grep -q "^${file}$"; then
+    if ! echo "$MANIFEST_FILES" | grep -Fxq "$file"; then
       MISSING_FILES="$MISSING_FILES$file"$'\n'
       ((ERRORS++)) || true
     fi

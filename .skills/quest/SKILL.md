@@ -19,10 +19,17 @@ $quest "Add a loading skeleton to the candidate list"
 
 When starting, say: "Now I understand the Quest." Then proceed.
 
+### One Quest across workspaces
+
+- **Installation** is the root containing this skill. Resolve all Quest `scripts/`, `.skills/`, role instructions and Python imports there, including on a different project's behalf. Use absolute paths, quote spaces and put the installed `scripts` directory first on Python's import path. Relative commands below are shorthand.
+- **Owner** is the originating workspace holding the real `.quest/`. Use its settings, preflight caches and single artifact directory. For a linked worktree use the main checkout owning the shared state. Before probes or writes check that any `QUEST_REPO_ROOT` points to the same owner or shared state. Resolve by directory identity, never by quest ID alone.
+- **Targets** are the repositories or ordinary directories in scope. Use each target's actual source workspace, local rules and tests. Never switch orchestration, install Quest or start another quest just because a target has its own installation. No extra approval for crossing a repository boundary within scope. Investigate routine ambiguities first. Escalate material scope changes, high risks or genuine blockers and flag choices where the user would want a say. Preserve all required gates.
+
 ### Step 1: Resume Check
 
 If the user provides a quest ID matching either supported Quest ID format (`<slug>_YYYY-MM-DD__HHMM` or `YYYY-MM-DD_HHMM__<slug>`):
 1. Read `.quest/<id>/state.json` and resume from the recorded phase. If that file does not exist but `.quest/archive/<id>/` does, the quest is complete and archived — tell the user so (pointing at the journal entry in `docs/quest-journal/`) instead of failing; archived quests are not resumable.
+   Resolve the absolute quest directory first. Call `quest_runtime.layout.quest_owner(quest_dir)` before migration. Use the starting `installation_root` in state for all further steps. Older quests use the known invoking installation. Recover a missing or ambiguous installation before dispatch.
 1a. **Orchestration config migration.** On resume, run `quest_runtime.orchestration.migrate_from_snapshot` before dispatch (it is tested; keep the behavior in one place):
    - Require the saved per-role `effort` map before migration writes. Older configs without it, or saved configs containing `codex_reasoning_effort`, stop with reconfigure/restart guidance. Never import current allowlist effort on resume.
    - **Missing `orchestration.json`**: stop before dispatch and request explicit reconfiguration or a new quest. Never recreate it from `logs/allowlist_snapshot.json`: that initial snapshot does not include later model, effort, transport or authentication changes.
@@ -43,19 +50,19 @@ If no quest ID is provided:
 
 ### Step 2b: Second Model Availability Probe (New Quest Only)
 
-Claude role readiness is separate from the orchestrator identity. Before accepting default or overridden assignments in step 8.5, if any active role selects Claude, run `scripts/quest_preflight.sh --probe claude` from the target workspace using the absolute installation path. Reuse a fresh Claude transport result already obtained by Codex-led Step 2b. Cache it as `claude_transport_available` separately from Codex readiness. Claude-led sessions require this probe too, including Claude-only continuation. If it fails, show its warnings and stop before dispatch; native Claude tasks are not a fallback. After remediation, rerun the probe. An explicit bridge selection must be carried into this probe and saved as `claude_role_transport: "bridge"`.
+Claude role readiness is separate from the orchestrator identity. Before accepting default or overridden assignments in step 8.5, if any active role selects Claude, run `scripts/quest_preflight.sh --probe claude` from the owner using the absolute installation path. Reuse a fresh Claude transport result already obtained by Codex-led Step 2b. Cache it as `claude_transport_available` separately from Codex readiness. Claude-led sessions require this probe too, including Claude-only continuation. If it fails, show its warnings and stop before dispatch; native Claude tasks are not a fallback. After remediation, rerun the probe. An explicit bridge selection must be carried into this probe and saved as `claude_role_transport: "bridge"`.
 
 
 **MANDATORY, run before Step 3.** Resolve Codex auth before checking readiness: explicit session/user choice via `--codex-auth` wins, otherwise `.ai/allowlist.json` `codex_auth_mode`, otherwise `cached`. Validate `cached|api-key`; a present key alone never selects billing. An API-key-only user can select `api-key` in the allowlist or startup request before this probe, without a cached login.
 
-Run the preflight script from the installation root, or invoke it by absolute installed path when target cwd differs:
+Run the installed preflight from the owner so settings and caches stay there:
 
 ```bash
-./scripts/quest_preflight.sh --orchestrator claude --codex-auth <resolved-mode>   # if you are Claude
-./scripts/quest_preflight.sh --orchestrator codex    # if you are Codex
+"<installation-root>/scripts/quest_preflight.sh" --orchestrator claude --codex-auth <resolved-mode>   # if you are Claude
+"<installation-root>/scripts/quest_preflight.sh" --orchestrator codex    # if you are Codex
 ```
 
-The script is under the **installation root** (`scripts/quest_preflight.sh`), NOT inside the skill directory. Target cwd remains the intended workspace.
+The script is under the **installation root** (`scripts/quest_preflight.sh`), NOT inside the skill directory. Role commands still run in the intended target.
 
 1. Parse the JSON output. Cache `available` as a boolean for the session. For Claude-led probes, retain the resolved `checks.codex_auth_mode` through routing for the per-quest orchestration chooser (Quest Folder Creation, step 8.5), together with these exact checks: `codex_cli_installed`, `codex_exec_supported`, `codex_runner_available`, `codex_auth_mode`, `codex_auth_ready`, `codex_auth_kind`, `codex_auth_reason`. `available` requires CLI, exec, helper and selected-auth readiness; `inference_verified: false` means no model call was made. API-key readiness does not prove key validity. MCP registration does not contribute to readiness.
 2. If `available` is false:
@@ -73,7 +80,7 @@ The script is under the **installation root** (`scripts/quest_preflight.sh`), NO
    - **Option 2 applies only to Codex-led sessions.** There, `available: false` means the Claude background-agent transport could not be proven, and the bridge is the alternate (API-metered) Claude transport. In a Claude-led session, `available: false` instead means the Codex CLI runner or selected authentication is unavailable — the bridge is irrelevant, so omit option 2, renumber the remaining choices, and route the user to CLI installation/selected-auth remediation (fix), single-model, or cancel.
    - If the user selects "fix it now", do not create the quest folder yet. Let them complete the remediation, then rerun Step 2b.
    - If this is a Codex-led session with `claude_role_transport` unset or `auto`, the common remediation is: `claude --dangerously-skip-permissions`; accept the prompt; exit Claude; return here and rerun preflight.
-   - If the user selects "Use the Claude bridge" (Codex-led sessions only), make the bridge opt-in explicit for this run before creating the quest folder: rerun preflight with `QUEST_CLAUDE_ROLE_TRANSPORT=bridge ./scripts/quest_preflight.sh --orchestrator codex`, show the API-metering warning, and carry that bridge preflight result into orchestration writing (`claude_role_transport: "bridge"`, `claude_transport_resolved: "bridge"`). If that bridge probe fails too, return to these options.
+   - If the user selects "Use the Claude bridge" (Codex-led sessions only), make the bridge opt-in explicit for this run before creating the quest folder: rerun preflight with `QUEST_CLAUDE_ROLE_TRANSPORT=bridge "<installation-root>/scripts/quest_preflight.sh" --orchestrator codex`, show the API-metering warning, and carry that bridge preflight result into orchestration writing (`claude_role_transport: "bridge"`, `claude_transport_resolved: "bridge"`). If that bridge probe fails too, return to these options.
    - For Codex-led sessions, prefer `claude auth login` as the default interactive fix when Claude CLI auth is missing. If the warning indicates a restricted sandbox may be hiding auth state, rerun the preflight with whatever permissions are needed to read the real Claude CLI auth state.
    - For Claude-led sessions, use the warning lines to guide Codex CLI installation and selected-auth remediation before rerunning Step 2b.
    - Append "(Claude-only)" or "(Codex-only)" to solo/full quest option labels.
@@ -186,10 +193,10 @@ Before creating the quest folder, present the routing classification to the user
    - **none** — stay on the current branch as-is
    
    If already on a non-default branch, inform the user and skip the prompt — the quest will use the current branch.
-   If the current workspace is not inside a git repository, skip the prompt — Quest must stay in the current workspace with `vcs_available: false`.
+   If the starting workspace is a plain directory (even inside an enclosing repository), skip the prompt — Quest must stay in the current workspace with `vcs_available: false`.
 
 3. Run quest startup branch preparation with the user's choice:
-   - Execute: `python3 scripts/quest_startup_branch.py --slug <slug> --mode <choice>`
+   - Execute `python3 "<installation-root>/scripts/quest_startup_branch.py" --repo-root "<starting-workspace>" --slug <slug> --mode <choice>`. For a non-Git parent, leave its children on their existing checkouts unless separately directed.
    - Parse the JSON result
    - If `status` is `"blocked"`: show the returned `message`, do NOT create the quest folder yet, and stop for the user to resolve the git state or config
    - If `status` is `"created"` or `"skipped"`: continue and surface the returned `message` to the user
@@ -215,8 +222,8 @@ Before creating the quest folder, present the routing classification to the user
    - User input (original prompt)
    - Questioner summary (if questioning occurred)
    - **Router classification JSON** (the final routing decision that sent the quest to workflow). This is the classification produced by the most recent router evaluation — if the router ran twice (once before questioning, once after), record the second (final) classification.
-8. Copy `.ai/allowlist.json` to `.quest/<id>/logs/allowlist_snapshot.json`
-8.5. **Per-quest orchestration chooser.** Display the active `models` and `effort` blocks from `.ai/allowlist.json`, showing each supported role's effort beside its model (Gemini: not applicable). For each role unused in the chosen `quest_mode` (e.g., `plan-reviewer-b`, `arbiter`, `code-reviewer-b`, and `review-arbiter` in solo mode), append `  (unused in this mode)` after the model name. Then prompt:
+8. For a new quest, call `quest_runtime.layout.snapshot_settings(quest_dir, installation_root)` with absolute Python paths. Read the returned `.quest/<id>/logs/allowlist_snapshot.json` as the effective allowlist for the chooser below. If the owner has no allowlist, only model and effort defaults come from the installation. Build requires explicit approval. Stop on malformed settings. Never overwrite this snapshot on resume.
+8.5. **Per-quest orchestration chooser.** Display the active `models` and `effort` blocks from the snapshot, showing each supported role's effort beside its model (Gemini: not applicable). For each role unused in the chosen `quest_mode` (e.g., `plan-reviewer-b`, `arbiter`, `code-reviewer-b`, and `review-arbiter` in solo mode), append `  (unused in this mode)` after the model name. Then prompt:
 
    ```
    Quest orchestration for `<slug>` (<mode>):
@@ -236,7 +243,7 @@ Before creating the quest folder, present the routing classification to the user
 
    **On Y (default; single Enter):** before writing, validate every active-role model from the expanded default block against the Step 2b preflight result using the same availability rules as overrides below. If Step 2b was healthy, reject any unavailable active-role model as malformed config and stop before dispatch. If the user explicitly chose the single-model continuation after Step 2b failed, remap unavailable active-role models to the explicitly chosen single runtime (`claude` for Claude-led sessions only after its background transport probe succeeds, `CODEX_NATIVE_FALLBACK_MODEL` from `quest_runtime.orchestration` for Codex-led sessions) before writing so `orchestration.json` only contains runnable active-role assignments. After remapping, validate the existing effort pins against the resulting runtime. If a pin is unsupported or missing, show the affected role and supported values, request an explicit compatible effort, and retry validation before writing. Never silently substitute an effort default. Then write `.quest/<id>/orchestration.json` with:
    - `version: 1`
-   - `models`: `.ai/allowlist.json` `.models` expanded to all 9 canonical keys by `quest_runtime.orchestration.build_default_models`; omitted keys use the shipped `DEFAULT_MODELS` fallback generated from the source allowlist. The allowlist is the repo-configured startup default; do not restate the literal fallback matrix in this procedural skill.
+   - `models`: the snapshot’s `.models` expanded to all 9 canonical keys by `quest_runtime.orchestration.build_default_models`; omitted keys use the shipped `DEFAULT_MODELS` fallback generated from the source allowlist. The allowlist is the repo-configured startup default; do not restate the literal fallback matrix in this procedural skill.
    - `claude_role_transport`: the transport policy selected in Step 2b — `"bridge"` when the user explicitly chose the bridge option (including a per-run `QUEST_CLAUDE_ROLE_TRANSPORT=bridge` selection that was not written to `.ai/allowlist.json`), otherwise from `.ai/allowlist.json` (default `"auto"`). Persist the resolved opt-in so a bridge choice survives resume; never record `"auto"` alongside `claude_transport_resolved: "bridge"`.
    - `claude_transport_resolved`: the `transport` field from the successful Claude transport probe under either orchestrator (`null` only when no active role uses Claude)
    - `claude_transport_downgraded`: compatibility field; write `false` for new runs (Codex-led preflight also emits `false`)
@@ -285,6 +292,7 @@ Before creating the quest folder, present the routing classification to the user
    ```json
    {
      "quest_id": "<id>",
+     "installation_root": "<absolute starting installation>",
      "slug": "<slug>",
      "phase": "plan",
      "status": "pending",
@@ -292,7 +300,7 @@ Before creating the quest folder, present the routing classification to the user
      "vcs_available": true,
      "branch": "quest/<slug> or current branch",
      "branch_mode": "branch | worktree | none",
-     "worktree_path": "/absolute/path/to/worktree (worktree mode only)",
+     "worktree_path": "/absolute/path/to/worktree (new or already linked, otherwise null)",
      "quest_symlink": "created | present | migrated | conflict | n/a",
      "plan_iteration": 0,
      "fix_iteration": 0,

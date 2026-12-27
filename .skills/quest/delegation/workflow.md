@@ -6,6 +6,8 @@ Follow these steps in order. After each step that modifies state, update `.quest
 
 **State update helper:** Use `python3 scripts/quest_state.py --quest-dir .quest/<id> --transition <phase> ... --expect-phase <current>` for state mutations instead of hand-editing `state.json`. The `--transition` flag validates the transition against `quest_validate-quest-state.sh` before writing. If validation fails, state.json is not modified. `--expect-phase` is required for every transition. Use `--phase` only to retain the current phase during a non-transition update, for example setting status without changing phase. Validation runs outside the lock, then the final read, expected-phase check, mutation, and atomic replacement happen under the persistent sibling `state.json.lock`.
 
+**Path rules for every example and role prompt.** Expand `scripts/quest_*` and `.skills/` to absolute paths under the starting installation. Expand `.quest/<id>` under the original owner. Only that owner's allowlist controls the gates. Never inherit another installation's automatic approval. Pass the absolute installed role file, quest directory and source workspace to native Codex subagents too. Use the same orchestration across all in-scope repositories.
+
 ### Defaults (Opinionated)
 
 Quest is opinionated: default to **thorough**, but be **progressive** and avoid wasted repo exploration.
@@ -373,7 +375,7 @@ The human path deliberately does not call `cleanup-current`. Current-generation 
 
 If the user provides a quest ID matching either supported Quest ID format (`<slug>_YYYY-MM-DD__HHMM` or `YYYY-MM-DD_HHMM__<slug>`):
 
-1. Check if `.quest/<id>/state.json` exists
+1. Resolve the original quest and its owner as in the startup skill, then check if `.quest/<id>/state.json` exists
 1a. Before artifact-derived routing, inspect current user instructions and `state.user_replan`. A new resumed plan-change instruction uses the Human Replan Contract with `--source resume_instruction`. A pending request must be completed or rejected safely before any approval or Build route is considered.
 2. If yes, read it and resume from the recorded phase
 2a. **Parked-session check (cold restart):** if `state.json` contains `parked_bg_session`, a Claude role is still waiting on a human answer from a previous session. Before any other routing, re-present the pending questions (read them from that phase's handoff file) and continue the relay: collect the answer, then resume via `python3 scripts/quest_claude_runner.py ... --resume <session_id> --answer-file <answer_file>` per the needs_human relay steps. Do not fresh-dispatch that role, and do not sweep the parked session, while the marker is present.
@@ -395,16 +397,14 @@ This workflow expects to be invoked with a quest brief already prepared.
 1. Verify `.quest/<id>/quest_brief.md` exists
 2. If it does not exist, STOP and report error: "Quest brief not found. The routing layer should have created it before invoking workflow."
 3. Read `.quest/<id>/state.json` and determine the source workspace root for code-bearing phases:
-   - If `worktree_path` exists and the directory is present, set `source_workspace_root = worktree_path`
-   - Otherwise set `source_workspace_root = <repo root>`
-   - All source edits plus any `git status`, `git diff`, and `git log` commands that are used in Steps 4-7 MUST run from `source_workspace_root`
-   - If `vcs_available == false`, skip git commands entirely and use the documented no-VCS fallbacks instead
-   - Quest artifacts always remain under `.quest/<id>/` in the original repo root; when `source_workspace_root != <repo root>`, prefer absolute quest artifact paths when invoking builder, reviewers, and fixer
+   - Use the recorded `worktree_path` as `source_workspace_root` when set. If it is missing on disk, recover it before editing. Otherwise use the originating workspace.
+   - For work spanning repositories, run edits, Git and local checks from each affected source workspace. Honor each target's coding and security rules. Apply the no-VCS fallback per directory, including when the owner is a non-Git parent of Git targets.
+   - Keep one plan, approval and set of artifacts in the owner's `.quest/<id>/`. Entering another target never transfers control to its Quest installation.
 4. Verify branch context:
    - If `branch` exists in state.json and `branch_mode == "branch"`, compare it to `git branch --show-current` in `source_workspace_root`
    - If `branch_mode == "worktree"`, verify the directory at `worktree_path` still exists
-   - If `branch_mode == "worktree"` and `branch` exists in state.json, also compare it to `git branch --show-current` in `source_workspace_root`
-   - If verification fails, STOP and ask the user to confirm before continuing — running in the wrong workspace defeats startup isolation
+   - If `worktree_path` and `branch` exist in state.json, compare the recorded branch to `git branch --show-current` in that worktree, including when startup kept an existing linked checkout.
+   - If verification fails, pause edits and check the recorded branch and Git worktree list. Recover the original workspace when unambiguous. Ask if recovery is risky or the correct workspace remains unclear.
 5. If the checks pass, proceed to Step 2
 
 ### Step 2: Route Intent
@@ -1316,7 +1316,7 @@ You are Code Reviewer B.
 
     The script reads all quest artifacts (state.json, handoff files, quest_brief.md, plan.md, reviews) and computes quality tier, achievements, and metrics automatically.
 
-    **If the script fails**, fall back to manual creation:
+    Resolve any owner conflict before proceeding. For other script failures, fall back to manual creation in the owner:
     - Write journal entry manually following the format in existing entries
     - Move quest directory to archive manually
     - For abandon/manual cleanup, run `python3 scripts/quest_claude_bg_run.py --sweep quest-<id>-` before leaving or deleting quest artifacts so deliberately parked Claude background sessions do not leak.
@@ -1346,7 +1346,7 @@ You are Code Reviewer B.
     ```
 
 10. **Check for Quest updates:**
-   After the quest completes, check if a Quest update is available (if enough time has passed since the last check).
+   Run this check only from the originating embedded installation. Skip it for a parent installation, an external installation or an uncertain owner. Never run the check from a secondary target.
 
    **Configuration:**
    - Read `update_check` from `.ai/allowlist.json`:

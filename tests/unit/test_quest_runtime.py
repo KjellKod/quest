@@ -2863,7 +2863,9 @@ print(json.dumps({'status':'ok','teardown_failed':False}))
         assert actual[actual.index("--agent") + 1] == "code-reviewer"
         assert role in actual[actual.index("--name") + 1]
         context = actual[actual.index("--append-system-prompt") + 1]
-        assert str(runner.parent.parent) in context and role in context
+        role_file = runner.parent.parent / ".skills/quest/agents/code-reviewer.md"
+        assert str(role_file) in context and role in context
+        assert str(quest) in context
         assert str(runner.parent.parent) in actual
         transport.with_suffix(".json").unlink()
         result = subprocess.run(
