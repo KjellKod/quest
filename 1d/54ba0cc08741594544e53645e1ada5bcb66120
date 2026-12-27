@@ -1,0 +1,85 @@
+scripts/quest_runtime/layout.py
+  s_e90c067be90964::t_52bfc167a28f11 1-15,17,19-66
+  s_e90c067be90964::t_f66911c3ddcba6 16,18
+scripts/quest_state.py
+  s_e90c067be90964::t_52bfc167a28f11 27,133-138
+.quest-manifest
+  s_e90c067be90964::t_52bfc167a28f11 118
+scripts/quest_validate-quest-state.sh
+  s_ee3d40afc8cb58::t_2c5738036a9da1 86-89,945
+  s_e90c067be90964::t_52bfc167a28f11 245-246,249,366,368,438,459,553,930,937
+  s_ee3d40afc8cb58::t_79af932490ee75 928,935
+  s_ee3d40afc8cb58::t_2dd048a80232ec 926-927,929,931-934,936,938
+.skills/quest/delegation/workflow.md
+  s_ee3d40afc8cb58::t_2c5738036a9da1 406-407
+  s_ee3d40afc8cb58::t_13b4b9405964f3 9-10,378,400-402
+  s_e90c067be90964::t_e46744a4737b9e 1319,1349
+tests/integration/conftest.py
+  s_e90c067be90964::t_3ce8a4dab2c390 1-75
+tests/unit/test_codex_runner.py
+  s_e90c067be90964::t_3ce8a4dab2c390 942-952
+docs/architecture/quest-install-posture.md
+  s_ee3d40afc8cb58::t_13b4b9405964f3 77-79
+scripts/quest_complete.py
+  s_e90c067be90964::t_e46744a4737b9e 32,475,477
+tests/unit/test_quest_runtime.py
+  s_e90c067be90964::t_7b311852e402d2 2866-2868
+scripts/quest_startup_branch.py
+  s_ee3d40afc8cb58::t_2c5738036a9da1 301,404,421,479
+  s_ee3d40afc8cb58::t_75240e1f643304 298-299,313-332,352
+  s_e90c067be90964::t_52bfc167a28f11 15-16,90-92,295,300,302-304
+.claude/skills/quest/SKILL.md
+  s_ee3d40afc8cb58::t_13b4b9405964f3 7
+tests/unit/test_quest_manifest.py
+  s_e90c067be90964::t_3ce8a4dab2c390 283-297
+scripts/quest_validate-manifest.sh
+  s_e90c067be90964::t_52bfc167a28f11 106-107,115-117,136-140,142
+.skills/quest/SKILL.md
+  s_ee3d40afc8cb58::t_2c5738036a9da1 303
+  s_e90c067be90964::t_e46744a4737b9e 53,196
+  s_ee3d40afc8cb58::t_13b4b9405964f3 22-27,32,58,61-62,65,83,199,225-226,246,295
+scripts/quest_claude_runner.py
+  s_ee3d40afc8cb58::t_94dede55bae9b4 176-178,184
+  s_ee3d40afc8cb58::t_1c38933b07b7f2 23,153-155,186
+docs/guides/quest_setup.md
+  s_ee3d40afc8cb58::t_13b4b9405964f3 146-151
+.agents/skills/quest/SKILL.md
+  s_ee3d40afc8cb58::t_13b4b9405964f3 10
+tests/test-quest-orchestration.sh
+  s_ee3d40afc8cb58::t_75240e1f643304 1015,1035,1125,1133,1138,1147,1154,1159
+tests/integration/test_quest_layouts.py
+  s_ee3d40afc8cb58::t_d1e74021909e0f 224,226-232
+  s_ee3d40afc8cb58::t_d357c710e87338 133,144-145,220
+  s_ee3d40afc8cb58::t_1bbae6fc1c4c9d 221-223,225,238,252-253,259,264-270,272,274-277,279-288,290-298,300-303,305-315,318-321,328
+  s_ee3d40afc8cb58::t_2c5738036a9da1 134-143,213-219
+  s_e90c067be90964::t_e46744a4737b9e 337-345
+  s_ee3d40afc8cb58::t_37d1bdb1f996c0 12,329-336,346-351
+  s_e90c067be90964::t_3ce8a4dab2c390 1-11,13-36,39-40,42-46,48-58,60-82,84-92,94-107,109-125,127-132,146-152,154,156-170,172-182,184-196,198-212
+  s_ee3d40afc8cb58::t_0529e5c5b176c8 37-38,41,47,59,83,93,108,126,153,155,171,183,197,233-237,239-251,254-258,260-263,271,273,278,289,299,304,316-317,322-327
+scripts/quest_runtime/codex_runner.py
+  s_e90c067be90964::t_5e8e00872f73e7 34,770-784
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "1d54ba0cc08741594544e53645e1ada5bcb66120",
+  "prompts": {},
+  "sessions": {
+    "s_e90c067be90964": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2a598-6338-7663-9911-803143014014",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KjellKod <kjell.hedstrom@gmail.com>"
+    },
+    "s_ee3d40afc8cb58": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "01a2a598-6338-7663-9911-803143014014",
+        "model": "unknown"
+      },
+      "human_author": "KjellKod <kjell.hedstrom@gmail.com>"
+    }
+  }
+}
