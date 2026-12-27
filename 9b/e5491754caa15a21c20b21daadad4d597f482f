@@ -1,0 +1,34 @@
+scripts/quest_runtime/layout.py
+  s_ee3d40afc8cb58::t_37bb63253f3567 129,133
+scripts/quest_startup_branch.py
+  s_ee3d40afc8cb58::t_37bb63253f3567 126-137,507
+tests/unit/test_quest_startup_symlink.py
+  s_e90c067be90964::t_a6bd8eddc47e43 359-369
+tests/integration/test_quest_layouts.py
+  s_ee3d40afc8cb58::t_37bb63253f3567 458-459,463-471
+  s_e90c067be90964::t_a6bd8eddc47e43 456-457,460-462
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "9be5491754caa15a21c20b21daadad4d597f482f",
+  "prompts": {},
+  "sessions": {
+    "s_e90c067be90964": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2a598-6338-7663-9911-803143014014",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KjellKod <kjell.hedstrom@gmail.com>"
+    },
+    "s_ee3d40afc8cb58": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "01a2a598-6338-7663-9911-803143014014",
+        "model": "unknown"
+      },
+      "human_author": "KjellKod <kjell.hedstrom@gmail.com>"
+    }
+  }
+}
