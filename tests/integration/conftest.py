@@ -24,6 +24,7 @@ def installed_candidate(tmp_path: Path) -> InstalledCandidate:
             dest.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(source, dest)
     shutil.copy2(ROOT / ".quest-manifest", snapshot / ".quest-manifest")
+    shutil.copy2(ROOT / "scripts/quest_installer.sh", snapshot / "scripts")
     revision = "a" * 40
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()

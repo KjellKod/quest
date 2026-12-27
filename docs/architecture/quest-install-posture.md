@@ -17,8 +17,7 @@ repos. There are two ways to make Quest available to a project, and
 they trade off differently. This document describes both honestly so
 you can choose, and records where the shipped tooling currently sits.
 
-Whichever mode you pick, **per-project state always lives in the
-project** — only the skill's *location* differs.
+In both modes the workspace that starts a Quest owns its state. Resume there even when the work spans other projects.
 
 ---
 
@@ -128,9 +127,9 @@ A fork that customizes Quest (e.g. mandatory extra review phases for a
 regulated codebase) is an in-repo case by nature — mark the deviations
 so re-syncing with canonical stays feasible.
 
-## State always lives in the project
+## State stays with the originating workspace
 
-Regardless of mode, the project owns its state:
+The owner can be a repository or a parent directory. Look there for the allowlist and the quest's shared files.
 
 - **`.quest/`** — quest folders, `archive/`, `audit.log`, and the
   cross-worktree registry. A symlink `<worktree>/.quest →

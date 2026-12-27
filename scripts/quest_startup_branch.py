@@ -12,7 +12,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from quest_runtime.layout import check_owner
+from quest_runtime.layout import check_owner, read_settings
 
 DEFAULT_BRANCH_MODE = "branch"
 DEFAULT_BRANCH_PREFIX = "quest/"
@@ -58,12 +58,6 @@ def git_success(repo_root: Path, *args: str) -> bool:
         text=True,
     )
     return result.returncode == 0
-
-
-def load_allowlist(path: Path) -> dict[str, Any]:
-    if not path.is_file():
-        return {}
-    return json.loads(path.read_text(encoding="utf-8"))
 
 
 def detect_default_branch(repo_root: Path, current_branch: str) -> str:
@@ -119,35 +113,19 @@ def repo_dirty(repo_root: Path) -> bool:
 
 def resolve_shared_quest_dir(workdir: Path) -> Path | None:
     """Return the main repo's shared .quest dir for a linked worktree."""
-    try:
-        common_dir_raw = run_git(
-            workdir,
-            "rev-parse",
-            "--path-format=absolute",
-            "--git-common-dir",
-            check=True,
-        )
-    except Exception:
-        try:
-            common_dir_raw = run_git(
-                workdir,
-                "rev-parse",
-                "--git-common-dir",
-                check=True,
-            )
-        except Exception:
-            return None
-
-    common_dir = Path(common_dir_raw)
-    if not common_dir.is_absolute():
-        common_dir = (workdir / common_dir).resolve()
-    else:
-        common_dir = common_dir.resolve()
-
-    main_root = common_dir.parent.resolve()
-    if main_root == workdir.resolve():
+    common = (workdir / run_git(workdir, "rev-parse", "--git-common-dir")).resolve()
+    git_dir = Path(run_git(workdir, "rev-parse", "--absolute-git-dir")).resolve()
+    if git_dir == common:
         return None
-    return main_root / ".quest"
+
+    # A linked submodule stores metadata under .git/modules. Its core.worktree
+    # is relative to the common Git directory, not the linked checkout.
+    if common.name == ".git":
+        return common.parent / ".quest"
+    worktree = run_git(workdir, "config", "--get", "core.worktree", check=False)
+    if not worktree:
+        raise ValueError("Cannot identify the primary checkout for shared Quest state")
+    return (common / worktree).resolve() / ".quest"
 
 
 def _unique_destination(path: Path) -> Path:
@@ -299,10 +277,10 @@ def main() -> int:
         shared = resolve_shared_quest_dir(repo_root) if vcs_available else None
         owner = shared.parent if shared else repo_root
         current_worktree = repo_root if shared else None
-        check_owner(owner)
+        check_owner(owner, linking=current_worktree)
         if not allowlist_path.is_absolute():
             allowlist_path = owner / allowlist_path
-        allowlist = load_allowlist(allowlist_path)
+        allowlist = read_settings(allowlist_path) or {}
         startup = allowlist.get("quest_startup") or {}
         requested_branch_mode = args.mode or startup.get(
             "branch_mode", DEFAULT_BRANCH_MODE

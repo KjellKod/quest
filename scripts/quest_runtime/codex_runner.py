@@ -31,7 +31,7 @@ from .claude_runner import (
     classify_handoff_file,
     read_handoff_status,
 )
-from .layout import quest_owner
+from .layout import quest_owner, role_installation
 from .orchestration import (
     effort_for_role,
     runtime_for_model,
@@ -768,7 +768,7 @@ def run_codex_role(
                 "precondition_failed", "Saved Quest phase does not authorize this role."
             )
         owner = quest_owner(quest)
-        installation = Path(__file__).resolve().parents[2]
+        installation = role_installation(quest)
         persona = agent.removesuffix("-a").removesuffix("-b")
         role_file = installation / ".skills/quest/agents" / f"{persona}.md"
         if not role_file.is_file():

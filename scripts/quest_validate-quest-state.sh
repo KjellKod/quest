@@ -83,10 +83,6 @@ EOF
 read_max_iterations() {
   local allowlist="$REPO_ROOT/.ai/allowlist.json"
   if [ -f "$allowlist" ] && command -v jq &>/dev/null; then
-    if ! jq -e 'type == "object"' "$allowlist" >/dev/null 2>&1; then
-      fail "Invalid owner settings in $allowlist"
-      return 1
-    fi
     local val
     val=$(jq -r '.gates.max_plan_iterations // empty' "$allowlist" 2>/dev/null)
     if [ -n "$val" ]; then
@@ -942,7 +938,7 @@ main() {
   echo ""
 
   # Read iteration bounds from allowlist
-  read_max_iterations || return 1
+  read_max_iterations
 
   # Run all validators
   validate_state_json "$quest_dir"

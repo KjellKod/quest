@@ -65,6 +65,8 @@ def test_run_claude_places_prompt_unchanged_in_argv(monkeypatch) -> None:
 
     result = bridge.run_claude(
         prompt=EXACT_PROMPT,
+        persona="builder",
+        agents='{"builder":{"prompt":"origin"}}',
         output_format="json",
         timeout=10.0,
         model="",
@@ -79,6 +81,7 @@ def test_run_claude_places_prompt_unchanged_in_argv(monkeypatch) -> None:
 
     assert result["status"] == "ok"
     assert captured[2] == EXACT_PROMPT
+    assert captured[captured.index("--agents") + 1] == '{"builder":{"prompt":"origin"}}'
 
 
 @pytest.mark.parametrize(

@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from quest_runtime.layout import snapshot_settings
+from quest_runtime import layout
 from quest_runtime.orchestration import DEFAULT_MODELS, write_default_from_allowlist
 from quest_runtime.review_intelligence import build_review_backlog
 
@@ -127,7 +127,6 @@ def test_shared_worktree_uses_owner_settings_from_any_cwd(tmp_path):
     )
     git(owner, "worktree", "add", "-b", "linked", str(linked))
     q = plan(owner, "solo")
-    (linked / ".quest").symlink_to(owner / ".quest")
     write(owner / ".ai/allowlist.json", {"gates": {"max_plan_iterations": 9}})
     write(linked / ".ai/allowlist.json", {"gates": {"max_plan_iterations": 6}})
     startup = run(
@@ -142,7 +141,23 @@ def test_shared_worktree_uses_owner_settings_from_any_cwd(tmp_path):
         "none",
         override=linked,
     )
+    assert json.loads(startup.stdout)["status"] == "skipped"
     assert json.loads(startup.stdout)["worktree_path"] == str(linked.resolve())
+    # Older startup kept an existing linked checkout but saved a null path.
+    legacy = dict(
+        branch="linked", branch_mode="none", worktree_path=None, quest_symlink="present"
+    )
+    assert layout.source_workspace(q, json.loads(startup.stdout)) == linked.resolve()
+    assert layout.source_workspace(q, legacy) == linked.resolve()
+    replacement = tmp_path / "unrelated"
+    git(replacement, "init", "-q", "-b", "linked")
+    with pytest.raises(ValueError):
+        layout.source_workspace(q, dict(legacy, worktree_path=str(replacement)))
+    assert layout.source_workspace(q, {}) == owner.resolve()
+    with pytest.raises(ValueError):
+        layout.source_workspace(q, dict(legacy, branch="gone"))
+    with pytest.raises(ValueError):
+        layout.source_workspace(q, dict(legacy, worktree_path=str(tmp_path / "gone")))
     for cwd, override in [(tmp_path, None), (linked, linked), (linked, owner)]:
         result = run(
             cwd,
@@ -197,7 +212,7 @@ def test_external_startup_uses_project_policy(tmp_path):
         "role_permissions": {"builder_agent": {"file_write": ["**"]}},
     }
     write(install / ".ai/allowlist.json", defaults)
-    snapshot_settings(q, install)
+    layout.snapshot_settings(q, install)
     saved = json.loads((q / "logs/allowlist_snapshot.json").read_text())
     assert saved["auto_approve_phases"]["implementation"] is False
     assert "role_permissions" not in saved
@@ -208,7 +223,7 @@ def test_external_startup_uses_project_policy(tmp_path):
     (owner / ".ai").mkdir()
     (owner / ".ai/allowlist.json").write_text("{")
     with pytest.raises(ValueError):
-        snapshot_settings(owner / ".quest/bad", install)
+        layout.snapshot_settings(owner / ".quest/bad", install)
     assert not (owner / ".quest/bad/logs").exists()
     r = run(
         install,
@@ -218,6 +233,20 @@ def test_external_startup_uses_project_policy(tmp_path):
         "plan",
     )
     assert r.returncode and "allowlist.json" in r.stdout + r.stderr
+
+
+@pytest.mark.parametrize(
+    "bad", [{"gates": "bad"}, {"auto_approve_phases": {"implementation": "true"}}]
+)
+def test_malformed_owner_policy_never_becomes_defaults(tmp_path, bad):
+    write(tmp_path / ".ai/allowlist.json", bad)
+    q = plan(tmp_path)
+    with pytest.raises(ValueError, match="allowlist.json"):
+        layout.snapshot_settings(q, ROOT)
+    result = run(
+        tmp_path, "bash", ROOT / "scripts/quest_validate-quest-state.sh", q, "plan"
+    )
+    assert result.returncode and "allowlist.json" in result.stderr + result.stdout
 
 
 def test_installed_full_and_solo_follow_one_owner_across_targets(
@@ -343,9 +372,84 @@ def test_completion_never_writes_to_an_enclosing_journal(tmp_path):
         "--date",
         "2026-04-29",
     ]
+    loose = tmp_path / "loose"
+    write(loose / "state.json", {"status": "complete", "slug": "sample"})
+    assert run(tmp_path, *[loose if arg == q else arg for arg in cmd]).returncode
     blocked = run(tmp_path, *cmd, override=tmp_path)
     assert blocked.returncode and "QUEST_REPO_ROOT" in blocked.stderr
     result = run(tmp_path, *cmd)
     assert result.returncode == 0, result.stderr
     assert (owner / "docs/quest-journal/sample_2026-04-29.md").is_file()
     assert not list(outer.iterdir())
+
+
+@pytest.mark.parametrize("settings", [{"models": []}, {"models": {}, "effort": "high"}])
+def test_chooser_rejects_invalid_defaults_before_snapshot(tmp_path, settings):
+    write(tmp_path / ".ai/allowlist.json", settings)
+    q = tmp_path / ".quest/sample"
+    with pytest.raises(ValueError):
+        layout.snapshot_settings(q, ROOT)
+    assert not q.exists()
+
+
+def test_submodule_owns_policy_and_journal_outside_git_metadata(tmp_path):
+    upstream = tmp_path / "source"
+    parent = tmp_path / "parent"
+    git(upstream, "init", "-q", "-b", "main")
+    git(
+        upstream,
+        "-c",
+        "user.name=Test",
+        "-c",
+        "user.email=fixture@example.invalid",
+        "commit",
+        "--allow-empty",
+        "-m",
+        "base",
+    )
+    git(parent, "init", "-q")
+    git(
+        parent,
+        "-c",
+        "protocol.file.allow=always",
+        "submodule",
+        "add",
+        "-q",
+        str(upstream),
+        "nested",
+    )
+    sub = parent / "nested"
+    write(
+        sub / ".ai/allowlist.json",
+        {"quest_startup": {"branch_mode": "none"}, "gates": {"max_plan_iterations": 7}},
+    )
+    cmd = [sys.executable, ROOT / "scripts/quest_startup_branch.py", "--slug", "demo"]
+    assert json.loads(run(sub, *cmd).stdout)["requested_branch_mode"] == "none"
+    assert not (sub / ".quest").is_symlink()
+    q = plan(sub, "solo")
+    result = run(
+        parent, "bash", ROOT / "scripts/quest_validate-quest-state.sh", q, "plan"
+    )
+    assert result.returncode == 0 and "max 7" in result.stdout
+    write(q / "state.json", {"status": "complete", "slug": "demo"})
+    result = run(
+        parent,
+        sys.executable,
+        ROOT / "scripts/quest_complete.py",
+        "--quest-dir",
+        q,
+        "--skip-archive",
+        "--date",
+        "2026-04-29",
+    )
+    assert (
+        result.returncode == 0
+        and (sub / "docs/quest-journal/demo_2026-04-29.md").exists()
+    )
+    linked = tmp_path / "linked"
+    git(sub, "worktree", "add", "-b", "worker", str(linked))
+    assert json.loads(run(linked, *cmd).stdout)["requested_branch_mode"] == "none"
+    assert (linked / ".quest").resolve() == sub / ".quest"
+    assert not (parent / ".git/modules/.quest").exists()
+    with pytest.raises(ValueError):
+        layout.quest_owner(parent / ".git/modules/.quest/old")

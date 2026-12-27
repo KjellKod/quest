@@ -496,6 +496,13 @@ def main() -> int:
         )
         return 1
 
+    if quest_dir.resolve().parent.name != ".quest":
+        print(
+            "Error: completion requires an owner’s .quest/<id> directory",
+            file=sys.stderr,
+        )
+        return 1
+
     # Determine slug and outcome
     slug = data.slug or state.get("slug", _slug_from_quest_dir(quest_dir))
     data.slug = slug

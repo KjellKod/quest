@@ -2804,6 +2804,9 @@ def test_role_wrapper_uses_saved_reviewer_settings_and_shared_persona(tmp_path):
     quest.mkdir(parents=True)
     prompt = tmp_path / "prompt.txt"
     prompt.write_text("Review the synthetic change.")
+    other = tmp_path / ".claude/agents/code-reviewer.md"
+    other.parent.mkdir(parents=True)
+    other.write_text("Wrong installation")
     (quest / "orchestration.json").write_text(
         json.dumps(
             {
@@ -2861,6 +2864,10 @@ print(json.dumps({'status':'ok','teardown_failed':False}))
         assert actual[actual.index("--model") + 1] == model
         assert actual[actual.index("--effort") + 1] == effort
         assert actual[actual.index("--agent") + 1] == "code-reviewer"
+        definition = json.loads(actual[actual.index("--agents") + 1])["code-reviewer"]
+        wrapper = runner.parent.parent / ".claude/agents/code-reviewer.md"
+        assert definition["prompt"] == wrapper.read_text().split("---", 2)[2].strip()
+        assert definition["tools"] == ["Read", "Glob", "Grep", "Write"]
         assert role in actual[actual.index("--name") + 1]
         context = actual[actual.index("--append-system-prompt") + 1]
         role_file = runner.parent.parent / ".skills/quest/agents/code-reviewer.md"

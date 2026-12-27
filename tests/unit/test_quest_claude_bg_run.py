@@ -1844,6 +1844,7 @@ def test_persona_and_installation_context_reach_claude_argv(
             prompt="review",
             wait_for=str(wait),
             agent="code-reviewer",
+            agents='{"code-reviewer":{"prompt":"origin"}}',
             effort="high",
             append_system_prompt="Installation root: /installed",
         )
@@ -1851,6 +1852,7 @@ def test_persona_and_installation_context_reach_claude_argv(
     assert result.status == "ok"
     argv = _last_bg_argv(tmp_path)
     assert argv[argv.index("--agent") + 1] == "code-reviewer"
+    assert argv[argv.index("--agents") + 1] == '{"code-reviewer":{"prompt":"origin"}}'
     assert argv[argv.index("--effort") + 1] == "high"
     assert (
         argv[argv.index("--append-system-prompt") + 1]

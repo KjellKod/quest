@@ -397,13 +397,13 @@ This workflow expects to be invoked with a quest brief already prepared.
 1. Verify `.quest/<id>/quest_brief.md` exists
 2. If it does not exist, STOP and report error: "Quest brief not found. The routing layer should have created it before invoking workflow."
 3. Read `.quest/<id>/state.json` and determine the source workspace root for code-bearing phases:
-   - Use the recorded `worktree_path` as `source_workspace_root` when set. If it is missing on disk, recover it before editing. Otherwise use the originating workspace.
+   - Set `source_workspace_root` with `quest_runtime.layout.source_workspace(quest_dir, state)`. This recovers older linked checkouts by branch and shared state. If resolution fails, recover the original worktree before editing.
    - For work spanning repositories, run edits, Git and local checks from each affected source workspace. Honor each target's coding and security rules. Apply the no-VCS fallback per directory, including when the owner is a non-Git parent of Git targets.
    - Keep one plan, approval and set of artifacts in the owner's `.quest/<id>/`. Entering another target never transfers control to its Quest installation.
 4. Verify branch context:
    - If `branch` exists in state.json and `branch_mode == "branch"`, compare it to `git branch --show-current` in `source_workspace_root`
    - If `branch_mode == "worktree"`, verify the directory at `worktree_path` still exists
-   - If `worktree_path` and `branch` exist in state.json, compare the recorded branch to `git branch --show-current` in that worktree, including when startup kept an existing linked checkout.
+   - For any linked checkout with a recorded branch, verify `git branch --show-current` there, including on legacy resume.
    - If verification fails, pause edits and check the recorded branch and Git worktree list. Recover the original workspace when unambiguous. Ask if recovery is risky or the correct workspace remains unclear.
 5. If the checks pass, proceed to Step 2
 
@@ -885,7 +885,8 @@ After plan approval, present the plan interactively before proceeding to build.
    - `review_mode` (default: `auto`)
    - `fast_review_thresholds.max_files` (default: 5)
    - `fast_review_thresholds.max_loc` (default: 300)
-   - Read `vcs_available` from `.quest/<id>/state.json` (default: `true` if missing)
+   - For the primary workspace use `state.vcs_available` (default true). For each other source workspace, set `vcs_available` locally by checking whether `git -C "<target>" rev-parse --show-toplevel` resolves to that target. A plain directory inside a checkout does not inherit the enclosing repo.
+   - Through Step 7 apply Git and no-VCS instructions per workspace. Combine summaries and label paths by workspace for both reviewers, the arbiter and the fixer. Use full review for mixed workspaces. Never let a non-Git owner suppress a target repository’s diff.
 
 
 3. **Build a change summary for Codex:**
@@ -1355,7 +1356,9 @@ You are Code Reviewer B.
 
    **Logic:**
    ```bash
-   # Check for Quest updates (after completion)
+   # Only after identifying the originating embedded installation.
+   (
+   cd -- "<absolute-originating-installation>" || exit 1
    ALLOWLIST_FILE=".ai/allowlist.json"
    LAST_CHECK_FILE=".quest-last-check"
    NOW=$(date +%s)
@@ -1392,6 +1395,7 @@ You are Code Reviewer B.
        fi
      fi
    fi
+   )
    ```
 
    **Behavior:**

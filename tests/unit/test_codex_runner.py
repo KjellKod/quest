@@ -950,3 +950,13 @@ def test_role_uses_starting_installation_from_another_workspace(cli, monkeypatch
     prompt = json.loads((cli / "CAPTURE").read_text())["prompt"]
     assert str(ROOT / ".skills/quest/agents/builder.md") in prompt
     assert str(quest) in prompt
+
+
+def test_role_rejects_runner_from_other_installation(cli, monkeypatch):
+    quest, _, _ = role_fixture(cli, monkeypatch)
+    state = quest / "state.json"
+    state.write_text(
+        json.dumps(dict(json.loads(state.read_text()), installation_root=str(cli)))
+    )
+    assert run_role(cli, quest)["result_kind"] == "precondition_failed"
+    assert not (cli / "CAPTURE").exists()

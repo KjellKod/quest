@@ -28,7 +28,8 @@ When starting, say: "Now I understand the Quest." Then proceed.
 ### Step 1: Resume Check
 
 If the user provides a quest ID matching either supported Quest ID format (`<slug>_YYYY-MM-DD__HHMM` or `YYYY-MM-DD_HHMM__<slug>`):
-1. Read `.quest/<id>/state.json` and resume from the recorded phase. If that file does not exist but `.quest/archive/<id>/` does, the quest is complete and archived — tell the user so (pointing at the journal entry in `docs/quest-journal/`) instead of failing; archived quests are not resumable.
+1. Locate the original quest before reading state. Prefer the explicit quest path or the owner established at startup. On a cold resume check the known workspaces and shared worktree links, deduplicating paths that resolve to the same directory. Never select a same-ID quest solely because it exists in the current target. If more than one plausible owner remains, ask before any migration or writes.
+   Read the owner's `.quest/<id>/state.json` and resume from the recorded phase. If that file does not exist but `.quest/archive/<id>/` does, the quest is complete and archived — tell the user so (pointing at the journal entry in `docs/quest-journal/`) instead of failing; archived quests are not resumable.
    Resolve the absolute quest directory first. Call `quest_runtime.layout.quest_owner(quest_dir)` before migration. Use the starting `installation_root` in state for all further steps. Older quests use the known invoking installation. Recover a missing or ambiguous installation before dispatch.
 1a. **Orchestration config migration.** On resume, run `quest_runtime.orchestration.migrate_from_snapshot` before dispatch (it is tested; keep the behavior in one place):
    - Require the saved per-role `effort` map before migration writes. Older configs without it, or saved configs containing `codex_reasoning_effort`, stop with reconfigure/restart guidance. Never import current allowlist effort on resume.

@@ -20,7 +20,7 @@ import time
 from pathlib import Path
 
 from quest_runtime.artifacts import expected_artifacts_for_role
-from quest_runtime.layout import quest_owner
+from quest_runtime.layout import quest_owner, role_installation
 from quest_runtime.orchestration import effort_for_role, runtime_for_model
 from quest_runtime.claude_runner import (
     DEFAULT_BG_RUNNER_SCRIPT,
@@ -169,7 +169,7 @@ def main() -> int:
             raise ValueError(
                 "--model must match the saved role model in orchestration.json."
             )
-        installation_root = Path(__file__).resolve().parent.parent
+        installation_root = role_installation(quest)
         persona = args.agent
         if args.agent.startswith(("plan-reviewer-", "code-reviewer-")):
             persona = args.agent.rsplit("-", 1)[0]
