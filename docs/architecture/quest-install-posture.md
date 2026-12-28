@@ -27,7 +27,7 @@ project** — only the skill's *location* differs.
 The Quest skill set and helper scripts are copied **into the project
 repo**. The repo then carries its own copy and the orchestrator
 discovers the skill through normal host skill discovery
-(`.claude/skills/`, `.agents/skills/`, `.opencode/`, `.skills/`,
+(`.claude/skills/`, `.agents/skills/`, `.skills/`,
 `scripts/quest_*`).
 
 This is the **tooling-supported, primary path today**. `scripts/quest_installer.sh`,

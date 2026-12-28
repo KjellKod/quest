@@ -58,26 +58,15 @@ def sync(root: Path, *, check: bool) -> bool:
         + "\n"
         + END
     )
-    updates = {runtime: original[:start] + generated + original[end:]}
-    # OpenCode's static agent definitions cannot read the allowlist themselves.
-    # Preserve its provider prefix and permissions while generating role policy.
-    opencode = root / ".opencode/opencode.json"
-    config = json.loads(opencode.read_text())
-    config["agent"]["quest"].pop("model", None)
-    for role, model in models.items():
-        config["agent"][role]["model"] = "opencode/" + model
-    updates[opencode] = json.dumps(config, indent=2) + "\n"
-    clean = True
-    for path, content in updates.items():
-        if path.read_text() == content:
-            continue
-        clean = False
-        if check:
-            print(f"Stale generated model defaults: {path.relative_to(root)}")
-        else:
-            path.write_text(content)
-            print(f"Updated {path.relative_to(root)}")
-    return clean or not check
+    content = original[:start] + generated + original[end:]
+    if original == content:
+        return True
+    if check:
+        print(f"Stale generated model defaults: {runtime.relative_to(root)}")
+        return False
+    runtime.write_text(content)
+    print(f"Updated {runtime.relative_to(root)}")
+    return True
 
 
 def main() -> int:

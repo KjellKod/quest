@@ -22,17 +22,3 @@ def test_claude_runtime_agents_reference_canonical() -> None:
             f".claude/agents/{role}.md does not reference {canonical_ref}; "
             f"conditional ui_work loading depends on this delegation"
         )
-
-
-def test_opencode_runtime_agents_reference_canonical() -> None:
-    root = _repo_root()
-    for role in ROLES:
-        wrapper_path = root / ".opencode" / "agents" / f"{role}.md"
-        if not wrapper_path.exists():
-            continue
-        wrapper = wrapper_path.read_text(encoding="utf-8")
-        canonical_ref = f".skills/quest/agents/{role}.md"
-        assert canonical_ref in wrapper, (
-            f".opencode/agents/{role}.md does not reference {canonical_ref}; "
-            f"conditional ui_work loading depends on this delegation"
-        )

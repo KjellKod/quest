@@ -41,17 +41,6 @@
 .claude/skills/ux-review/SKILL.md
 .claude/AGENTS.md
 .codex/AGENTS.md
-.opencode/agents/arbiter.md
-.opencode/agents/builder.md
-.opencode/agents/code-reviewer.md
-.opencode/agents/fixer.md
-.opencode/agents/plan-reviewer.md
-.opencode/agents/planner.md
-.opencode/agents/review-arbiter.md
-.opencode/agents/quest.md
-.opencode/commands/celebrate.md
-.opencode/commands/pre-commit-review.md
-.opencode/opencode.json
 docs/guides/quest_setup.md
 .agents/skills/README.md
 .agents/skills/celebrate/SKILL.md
@@ -154,6 +143,5 @@ AGENTS.md
 [directories]
 # These directories are created if missing
 .quest
-.opencode/agents
 ideas
 docs/quest-journal

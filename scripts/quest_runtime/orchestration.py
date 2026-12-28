@@ -231,7 +231,7 @@ def runtime_for_model(model: str) -> str:
     `gemini-fake-model`, `codex-fake-model`), not runtime names. Claude-family IDs
     run on the Claude runtime, Gemini-family IDs run on the Antigravity
     runtime (the `agy` CLI), and every other ID runs on Codex tooling.
-    Provider-qualified IDs (for example `opencode/claude-fake-model`) are
+    Provider-qualified IDs (for example `provider/claude-fake-model`) are
     classified on the segment after the final `/`.
     """
     normalized = model.strip().lower()
@@ -284,7 +284,7 @@ def is_model_available_for_orchestrator(
     if normalized_orchestrator not in {"claude", "codex"}:
         raise ValueError(f"Unknown orchestrator: {orchestrator!r}")
     # Classify through the same canonical mapping dispatch uses, so
-    # provider-qualified IDs (opencode/claude-*) gate consistently.
+    # provider-qualified IDs (provider/claude-*) gate consistently.
     model_runtime = runtime_for_model(model)
     if model_runtime == "antigravity":
         # Antigravity is never an orchestrator, only ever a dispatched

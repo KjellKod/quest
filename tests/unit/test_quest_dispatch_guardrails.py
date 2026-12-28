@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import re
 from pathlib import Path
 
@@ -19,7 +18,6 @@ CODEX_FACING_PATHS = (
     ".skills/SKILLS.md",
     ".agents/skills/quest/SKILL.md",
     ".codex/AGENTS.md",
-    ".opencode/agents/quest.md",
 )
 
 # Markers that a paragraph positively routes Codex roles/models somewhere.
@@ -54,14 +52,6 @@ def _role_docs() -> tuple[Path, ...]:
     return tuple(
         path.relative_to(root)
         for path in sorted((root / ".skills" / "quest" / "agents").glob("*.md"))
-    )
-
-
-def _opencode_agent_docs() -> tuple[Path, ...]:
-    root = _repo_root()
-    return tuple(
-        path.relative_to(root)
-        for path in sorted((root / ".opencode" / "agents").glob("*.md"))
     )
 
 
@@ -422,12 +412,12 @@ def test_negative_prohibitions_and_claude_led_mcp_docs_are_allowed() -> None:
 
 
 def test_codex_facing_docs_do_not_allow_positive_codex_led_mcp_dispatch() -> None:
-    for relative_path in (*CODEX_FACING_PATHS, *_role_docs(), *_opencode_agent_docs()):
+    for relative_path in (*CODEX_FACING_PATHS, *_role_docs()):
         _assert_no_positive_codex_led_mcp_dispatch(relative_path)
 
 
 def test_codex_role_mcp_routing_requires_claude_led_scope() -> None:
-    for relative_path in (*CODEX_FACING_PATHS, *_role_docs(), *_opencode_agent_docs()):
+    for relative_path in (*CODEX_FACING_PATHS, *_role_docs()):
         _assert_codex_role_mcp_routing_is_scoped(
             _read(relative_path), source=str(relative_path)
         )
@@ -457,37 +447,6 @@ def test_scoped_or_prohibited_codex_role_mcp_routing_examples_are_allowed() -> N
 
     for text in allowed_examples:
         _assert_codex_role_mcp_routing_is_scoped(text, source="example")
-
-
-def test_opencode_agent_descriptions_do_not_advertise_mcp_dispatch() -> None:
-    """Agent descriptions in opencode.json are an orchestrator-visible routing
-    surface. "Codex via MCP"-style wording there steers Codex roles back toward
-    MCP even when the agent is wired as a local subagent, and the adjacency-based
-    forbidden terms (e.g. "codex mcp") do not catch it — so descriptions must
-    not mention MCP at all. The `mcp` server registration block is exempt: it
-    exists for the Claude-led cross-runtime path, not role routing."""
-    config = json.loads(_read(".opencode/opencode.json"))
-
-    agents = config.get("agent", {})
-    assert agents, ".opencode/opencode.json defines no agents"
-    for agent_name, agent in agents.items():
-        description = str(agent.get("description", ""))
-        assert "mcp" not in description.lower(), (
-            f".opencode/opencode.json agent '{agent_name}' description "
-            f"advertises an MCP transport: {description}"
-        )
-
-
-def test_opencode_quest_doc_keeps_native_host_routing() -> None:
-    content = _read(".opencode/agents/quest.md")
-
-    assert (
-        "canonical dispatch matrix in `.skills/quest/delegation/workflow.md`" in content
-    )
-    assert "local `task` subagent" in content
-    assert "OpenCode is the actual host" in content
-    assert "Do not infer a Claude or Codex host from the provider model name" in content
-    assert "Codex-backed model names use the `codex_codex` MCP tool" not in content
 
 
 def test_codex_facing_docs_do_not_dispatch_codex_roles_with_cli_model_aliases() -> None:

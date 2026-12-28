@@ -95,7 +95,6 @@ Rules:
 - Known model email mappings:
   - Claude → `noreply@anthropic.com`
   - Codex / OpenAI → `noreply@openai.com`
-  - OpenCode → `noreply@opencode.ai`
 - Resolve `<human author identity>` from local git config when available:
   - Prefer `git config user.name` + `git config user.email` and format as `Name <email>`
   - If only a GitHub username can be inferred from git config or the remote URL, use that username

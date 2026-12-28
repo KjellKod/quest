@@ -181,7 +181,7 @@ def test_invalid_codex_effort_does_not_write_orchestration(tmp_path: Path) -> No
     assert not path.exists()
 
 
-def test_generator_updates_policy_without_changing_permissions(tmp_path: Path) -> None:
+def test_generator_updates_runtime_defaults_from_policy(tmp_path: Path) -> None:
     import shutil
 
     from quest_sync_model_defaults import sync
@@ -189,26 +189,22 @@ def test_generator_updates_policy_without_changing_permissions(tmp_path: Path) -
     paths = [
         ".ai/allowlist.json",
         "scripts/quest_runtime/orchestration.py",
-        ".opencode/opencode.json",
     ]
     for relative in paths:
         target = tmp_path / relative
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(_repo_root() / relative, target)
-    config_path = tmp_path / ".opencode/opencode.json"
-    original = json.loads(config_path.read_text())
+    runtime_path = tmp_path / paths[1]
+    original = runtime_path.read_text()
     allowlist_path = tmp_path / ".ai/allowlist.json"
     allowlist = json.loads(allowlist_path.read_text())
     allowlist["models"]["builder"] = "claude-fake-model"
     allowlist_path.write_text(json.dumps(allowlist))
     assert not sync(tmp_path, check=True)
-    assert json.loads(config_path.read_text()) == original
+    assert runtime_path.read_text() == original
     assert sync(tmp_path, check=False)
-    updated = json.loads(config_path.read_text())
-    assert updated["agent"]["builder"]["model"] == "opencode/claude-fake-model"
-    for role, config in original["agent"].items():
-        assert updated["agent"][role]["permission"] == config["permission"]
-    runtime = (tmp_path / paths[1]).read_text()
+    runtime = runtime_path.read_text()
+    assert '"builder": "claude-fake-model"' in runtime
     assert (
         f'CODEX_NATIVE_FALLBACK_MODEL = "{allowlist["codex_fallback_model"]}"'
         in runtime
@@ -259,7 +255,6 @@ def test_generator_rejects_invalid_policy_before_writing(tmp_path: Path) -> None
     paths = [
         ".ai/allowlist.json",
         "scripts/quest_runtime/orchestration.py",
-        ".opencode/opencode.json",
     ]
     for relative in paths:
         target = tmp_path / relative
@@ -270,7 +265,7 @@ def test_generator_rejects_invalid_policy_before_writing(tmp_path: Path) -> None
     generated_before = [(tmp_path / relative).read_bytes() for relative in paths[1:]]
     policies = []
     for fallback in [
-        "opencode/claude-fake-model",
+        "provider/claude-fake-model",
         "provider/gemini-fake-model",
         " Claude-fake-model",
         " codex-fake-model ",

@@ -8,7 +8,6 @@ owner: maintainers
 last_updated: 2026-09-02
 related:
   - docs/architecture/quest-platform-constellations.md
-  - docs/guides/opencode-model-observations.md
   - ideas/handoff-validation-and-failure-ux.md
 ---
 
@@ -23,7 +22,7 @@ If host/runtime behavior conflicts with this document, the host is wrong.
 ### Run
 - `run_id`
 - `approach_name`
-- `host` (`cli`, `claude`, `codex`, `opencode`, `cursor`, ...)
+- `host` (`cli`, `claude`, `codex`, `cursor`, ...)
 - `status`
 - `started_at`, `ended_at`
 

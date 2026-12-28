@@ -4,7 +4,6 @@ from pathlib import Path
 
 NEW_INSTALLED_FILES = {
     ".claude/skills/pre-commit-review/SKILL.md",
-    ".opencode/commands/pre-commit-review.md",
     ".agents/skills/pre-commit-review/SKILL.md",
     ".skills/pre-commit-review/SKILL.md",
 }
@@ -56,16 +55,7 @@ def test_claude_pre_commit_review_wrapper_is_user_invocable_and_delegates() -> N
     assert wrapper.split("---", maxsplit=2)[2].strip() == DELEGATION_LINE
 
 
-def test_opencode_pre_commit_review_command_exists() -> None:
-    command = _read(".opencode/commands/pre-commit-review.md")
-
-    assert "pre-commit-review skill" in command
-    assert "local working-tree diff before commit" in command
-
-
 def test_new_installed_files_are_manifest_copy_as_is_entries() -> None:
-    # The manifest validator does not scan .opencode/commands/*.md, so this
-    # focused test is the authoritative check for the command manifest entry.
     assert NEW_INSTALLED_FILES <= _copy_as_is_manifest_entries()
 
 
