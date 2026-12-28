@@ -22,7 +22,7 @@ class AgentInfo:
     """Information about an agent that participated in the quest."""
 
     name: str  # e.g. "plan-reviewer-a"
-    model: str  # e.g. "opencode/gpt-5.3-codex"
+    model: str  # e.g. "gpt-5.3-codex"
     role_title: str  # e.g. "The Plan Reviewer"
     summary: str  # from handoff summary field
     phase: str  # e.g. "Planning"

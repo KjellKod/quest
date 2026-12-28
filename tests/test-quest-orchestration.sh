@@ -12,7 +12,6 @@
 
 REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
 WORKFLOW_MD="$REPO_ROOT/.skills/quest/delegation/workflow.md"
-OPENCODE_QUEST_MD="$REPO_ROOT/.opencode/agents/quest.md"
 STATE_SCRIPT="$REPO_ROOT/scripts/quest_state.py"
 PY_HELPER='import sys, pathlib; sys.path.insert(0, str(pathlib.Path("'"$REPO_ROOT"'/scripts").resolve())); from quest_runtime.orchestration import CANONICAL_ROLES;'
 
@@ -994,19 +993,6 @@ test_chooser_default_prompt_is_affirmative() {
   return 0
 }
 
-test_opencode_dispatch_uses_orchestration_json() {
-  if grep -n 'For these roles, use `codex_codex`' "$OPENCODE_QUEST_MD"; then
-    return 1
-  fi
-  if grep -n 'All other roles use `task`' "$OPENCODE_QUEST_MD"; then
-    return 1
-  fi
-  if ! grep -q '.quest/<id>/orchestration.json' "$OPENCODE_QUEST_MD"; then
-    return 1
-  fi
-  return 0
-}
-
 test_all_true_and_all_false_approval_groups_keep_presentation_mandatory() {
   local setting tmpdir output rc
   for setting in true false; do
@@ -1211,7 +1197,6 @@ run_test test_workflow_no_allowlist_models_string
 run_test test_workflow_defaults_are_not_dispatch_fallbacks
 run_test test_orchestration_docs_do_not_duplicate_model_defaults
 run_test test_chooser_default_prompt_is_affirmative
-run_test test_opencode_dispatch_uses_orchestration_json
 run_test test_all_true_and_all_false_approval_groups_keep_presentation_mandatory
 
 echo ""

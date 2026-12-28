@@ -129,7 +129,7 @@ See `.ai/allowlist.json` for the current role models and per-role reasoning effo
 
 ### Choosing and overriding models
 
-Edit model policy in `.ai/allowlist.json`. In the Quest source repository, run `python3 scripts/quest_sync_model_defaults.py` after changing `models` or `codex_fallback_model`; this generates the compatibility `DEFAULT_MODELS` block in `scripts/quest_runtime/orchestration.py` and the static OpenCode role assignments. CI checks for drift. Do not hand-edit these generated model assignments. Installed projects may customize their allowlist independently; shipped fallbacks still fill omitted roles.
+Edit model policy in `.ai/allowlist.json`. In the Quest source repository, run `python3 scripts/quest_sync_model_defaults.py` after changing `models` or `codex_fallback_model`; this generates the compatibility `DEFAULT_MODELS` block in `scripts/quest_runtime/orchestration.py`. CI checks for drift. Do not hand-edit these generated model assignments. Installed projects may customize their allowlist independently; shipped fallbacks still fill omitted roles.
 
 At startup, Quest expands the allowlist, applies per-quest overrides, and saves models, per-role `effort` and the selected `codex_auth_mode` in `.quest/<id>/orchestration.json`. That file is the effective source of truth for that quest, so changing the allowlist does not rewrite an in-flight run.
 
@@ -160,8 +160,6 @@ Claude-led Codex dispatch uses `scripts/quest_codex_runner.py`, which reads the 
 
 `effort.<role>` configures Claude and Codex roles independently. Set defaults in the allowlist for new quests, or explicitly edit the saved quest setting for subsequent dispatches. Supported levels depend on the selected runtime; Gemini roles have no effort pin. Missing required saved pins block dispatch instead of using runtime defaults. Resume never imports current allowlist effort. A missing `orchestration.json` requires restoring the saved configuration or explicit reconfiguration; the initial allowlist snapshot cannot recover later selections. `codex_reasoning_effort` remains only for standalone `/gpt`. See [upgrading to saved role effort](docs/guides/quest_setup.md#upgrading-to-saved-role-effort).
 
-OpenCode uses generated static role models with its existing `opencode/` provider prefix. Verify those IDs with your provider before use. Its static configuration does not automatically apply per-quest overrides or Codex effort; reconcile supported runtime settings with the saved quest configuration before dispatch, or stop on a mismatch. The primary orchestrator uses the model selected by the user.
-
 Solo mode skips Reviewer B and the Arbiter. Same pipeline, just faster.
 
 ## Key Features
@@ -174,7 +172,7 @@ Solo mode skips Reviewer B and the Arbiter. Same pipeline, just faster.
 - **Smart intake**, asks structured questions when your input needs more detail
 - **Full audit trail**, every artifact saved in `.quest/`
 - **Auditable replanning**, every completed plan iteration is sealed before current artifacts are reused, and human changes invalidate prior approval through validated state transitions
-- **Multi-runtime**, runs from Claude Code (`/quest`), Codex (`$quest`), or [OpenCode](https://opencode.ai/)
+- **Multi-runtime**, runs from Claude Code (`/quest`) or Codex (`$quest`)
 - **Built-in UX rigor**, when the router sees UI work it auto-attaches a canonical UX guidebook to the planner/builder/fixer and runs a stress-test rubric in code review. Invoke `/ux-review` on any file, URL, or screenshot to get a P0–P3 critique with principle citations.
 
 ## Philosophy
@@ -203,7 +201,7 @@ Read the [full philosophy](docs/guides/philosophy.md).
 
 **Workspace umbrella (multi-repo):** Install once in a parent directory, all repos underneath inherit Quest's config. See the [Setup Guide](docs/guides/quest_setup.md).
 
-**Not recommended, but possible is also a manual copy:** Grab `.ai/`, `.skills/`, `.agents/`, `.claude/`, `.cursor/`, `.codex/`, `.opencode/`, `AGENTS.md`, and `DOCUMENTATION_STRUCTURE.md`. See the [Setup Guide](docs/guides/quest_setup.md).
+**Not recommended, but possible is also a manual copy:** Grab `.ai/`, `.skills/`, `.agents/`, `.claude/`, `.cursor/`, `.codex/`, `AGENTS.md`, and `DOCUMENTATION_STRUCTURE.md`. See the [Setup Guide](docs/guides/quest_setup.md).
 
 ## Documentation
 
@@ -211,7 +209,6 @@ Read the [full philosophy](docs/guides/philosophy.md).
 - **[Quest Presentation](docs/guides/quest_presentation.md)**, how it works with diagrams
 - **[Input Routing Guide](docs/guides/quest_input_routing.md)**, complexity/risk evaluation and solo vs full workflow
 - **[Philosophy](docs/guides/philosophy.md)**, the full manifesto
-- **[OpenCode Field Notes](docs/guides/opencode-model-observations.md)**, multi-model testing and architecture comparison
 - **[Architecture](docs/architecture/)**, platform direction and runtime contracts
 - **[Portfolio Dashboard](https://kjellkod.github.io/quest/)**, live quest outcomes and journal entries
 - **[UX Guidebook](.skills/ux-context/resources/ux-guidebook.md)**, canonical UX standards bundled with the ux-context skill so they travel with the install; auto-loaded for UI work

@@ -38,12 +38,6 @@ def test_installer_does_not_write_global_codex_permissions(tmp_path: Path) -> No
     assert not (home / ".claude/settings.json").exists()
 
 
-def test_shipped_opencode_retains_native_tasks_without_dead_server() -> None:
-    config = json.loads((ROOT / ".opencode/opencode.json").read_text())
-    assert "codex" not in config.get("mcp", {})
-    assert config["agent"]["quest"]["permission"]["task"]["builder"] == "allow"
-
-
 def test_manifest_installs_codex_runner_and_module() -> None:
     entries = (ROOT / ".quest-manifest").read_text().splitlines()
     assert "scripts/quest_codex_runner.py" in entries
@@ -209,18 +203,24 @@ else:
     assert not (consumer / "receipt.json").exists()
 
 
-def test_actual_installer_upgrade_preserves_custom_opencode_and_global_config(
+def test_installer_upgrade_removes_retired_files_and_preserves_user_config(
     installed_candidate: InstalledCandidate,
 ) -> None:
     consumer, env, command = installed_candidate
-    path = consumer / ".opencode/opencode.json"
-    config = json.loads(path.read_text())
-    config["mcp"] = {
-        "codex": {"command": ["npx", "-y", "codex", "mcp-server"]},
-        "unrelated": {"command": ["sentinel"]},
-    }
-    path.write_text(json.dumps(config))
-    before = path.read_bytes()
+    # Files an earlier release shipped that the current manifest no longer lists.
+    agents = consumer / ".opencode/agents"
+    agents.mkdir(parents=True)
+    pristine, customized, user_owned = (
+        agents / name for name in ("planner.md", "builder.md", "mine.md")
+    )
+    shipped = b"shipped by an earlier release"
+    pristine.write_bytes(shipped)
+    customized.write_text("customized")
+    user_owned.write_text("user owned")
+    digest = hashlib.sha256(shipped).hexdigest()
+    with (consumer / ".quest-checksums").open("a") as checksums:
+        for path in (pristine, customized):
+            checksums.write(f"{digest}  {path.relative_to(consumer)}\n")
     global_config = Path(env["HOME"]) / ".claude.json"
     global_config.write_text(
         json.dumps(
@@ -237,31 +237,12 @@ def test_actual_installer_upgrade_preserves_custom_opencode_and_global_config(
         command, cwd=consumer, env=env, text=True, capture_output=True, timeout=180
     )
     assert result.returncode == 0, result.stderr
-    assert path.read_bytes() == before
+    assert not pristine.exists()
+    assert customized.read_text() == "customized"
+    assert user_owned.read_text() == "user owned"
+    assert ".opencode" not in (consumer / ".quest-checksums").read_text()
     assert global_config.read_bytes() == global_before
-    assert "remove only mcp.codex" in result.stdout
     assert "claude mcp remove --scope user codex-cli" in result.stdout
-
-    # Simulate a pristine legacy-managed default, then exercise real checksum upgrade.
-    legacy = json.dumps(
-        {"mcp": {"codex": {"command": ["npx", "-y", "codex", "mcp-server"]}}}
-    ).encode()
-    path.write_bytes(legacy)
-    checksums = consumer / ".quest-checksums"
-    lines = checksums.read_text().splitlines()
-    lines = [line for line in lines if not line.endswith("  .opencode/opencode.json")]
-    lines.append(hashlib.sha256(legacy).hexdigest() + "  .opencode/opencode.json")
-    checksums.write_text("\n".join(lines) + "\n")
-    result = subprocess.run(
-        command, cwd=consumer, env=env, text=True, capture_output=True, timeout=180
-    )
-    assert result.returncode == 0, result.stderr
-    assert "codex" not in json.loads(path.read_text()).get("mcp", {})
-    assert (
-        json.loads(path.read_text())["agent"]["quest"]["permission"]["task"]["builder"]
-        == "allow"
-    )
-    assert global_config.read_bytes() == global_before
 
 
 @pytest.mark.parametrize("config", ["{", '{"codex_auth_mode":"typo"}'])
@@ -298,30 +279,6 @@ def test_optional_legacy_scan_without_python_does_not_abort(tmp_path):
     )
     assert result.returncode == 0, result.stderr
     assert "SCAN_COMPLETED" in result.stdout
-
-
-def test_unrelated_opencode_mcp_does_not_trigger_codex_migration_warning(tmp_path):
-    config = tmp_path / ".opencode/opencode.json"
-    config.parent.mkdir()
-    config.write_text(
-        json.dumps({"mcp": {"other": {"command": ["other", "mcp-server"]}}})
-    )
-    source = (
-        (ROOT / "scripts/quest_installer.sh")
-        .read_text()
-        .split("# Store original args for re-exec after self-update")[0]
-    )
-    script = tmp_path / "installer-functions.sh"
-    script.write_text(source + "\nreport_legacy_codex_config\n")
-    result = subprocess.run(
-        ["bash", str(script)],
-        cwd=tmp_path,
-        env={**os.environ, "HOME": str(tmp_path)},
-        capture_output=True,
-        text=True,
-    )
-    assert result.returncode == 0, result.stderr
-    assert "manually remove only mcp.codex" not in result.stdout
 
 
 def test_runner_probe_crash_has_sanitized_actionable_diagnostic(tmp_path):

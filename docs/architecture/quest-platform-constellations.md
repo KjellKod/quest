@@ -8,7 +8,6 @@ owner: maintainers
 last_updated: 2026-03-04
 related:
   - docs/architecture/orchestration-runtime-v1.md
-  - docs/guides/opencode-model-observations.md
 ---
 
 # Quest Platform Constellations
@@ -36,7 +35,7 @@ preserving Quest's portability and opinionated governance.
 People should be able to:
 - create and name their own orchestration approaches,
 - combine and remix approaches safely,
-- run from CLI or host integrations (Claude/Codex/OpenCode/Cursor),
+- run from CLI or host integrations (Claude/Codex/Cursor),
 - optionally compose visually (drag/drop),
 - get deterministic run visibility and failure behavior.
 

@@ -120,7 +120,6 @@ def test_plan_review_uses_ux_intent_pass_not_rendered_stress_test() -> None:
     files = [
         root / ".skills" / "quest" / "agents" / "plan-reviewer.md",
         root / ".claude" / "agents" / "plan-reviewer.md",
-        root / ".opencode" / "agents" / "plan-reviewer.md",
         root / ".skills" / "ux-review" / "SKILL.md",
     ]
     combined = "\n".join(path.read_text(encoding="utf-8") for path in files)

@@ -1,5 +1,7 @@
 # [OpenCode](https://opencode.ai/): Field Notes from Multi-Model Orchestration
 
+> **Historical (early 2026).** Quest no longer ships OpenCode support. Kept for the model comparison findings.
+
 We put $20 into OpenCode, ported our multi-agent pipeline to run on it, and tested both high-tier paid models and free models across every role. Some surprised us. Some disappointed. One model completely changed how we think about code review.
 
 ---
