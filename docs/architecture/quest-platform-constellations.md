@@ -58,7 +58,7 @@ People should be able to:
                               v
  +----------------+   +----------------------+   +----------------------+
  | Quest CLI      |-->| Quest Runtime Core   |<--| Host Adapters        |
- | (canonical)    |   | (contracts + state)  |   | Claude/Codex/Open... |
+ | (canonical)    |   | (contracts + state)  |   | Claude/Codex/Cursor  |
  +----------------+   +----------------------+   +----------------------+
                               |
                               v
