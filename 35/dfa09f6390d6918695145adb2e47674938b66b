@@ -1,0 +1,27 @@
+.ai/allowlist.json
+  s_e90c067be90964::t_11d25a86022b17 23,38-46
+scripts/quest_claude_probe.py
+  s_e90c067be90964::t_a3f563204a0671 46
+scripts/quest_claude_runner.py
+  s_e90c067be90964::t_3cb988f76b0317 113
+scripts/quest_runtime/orchestration.py
+  s_e90c067be90964::t_c1de8a74023c5b 39-47,49
+tests/test-quest-orchestration.sh
+  s_e90c067be90964::t_c14650984f5713 152-154,222-227,239-247,252,768
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "35dfa09f6390d6918695145adb2e47674938b66b",
+  "prompts": {},
+  "sessions": {
+    "s_e90c067be90964": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2a598-6338-7663-9911-803143014014",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KjellKod <kjell.hedstrom@gmail.com>"
+    }
+  }
+}
