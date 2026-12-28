@@ -29,6 +29,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from quest_celebrate.persist import CelebrationWriteResult, write_celebration_file
 from quest_celebrate.quest_data import QuestData, friendly_model_name, load_quest_data
 from quest_runtime.claude_runner import sweep_left_survivor
+from quest_runtime.layout import quest_owner
 from quest_runtime.quest_ids import parse_quest_id
 from quest_runtime.state import StateError, load_state
 
@@ -471,8 +472,9 @@ def main() -> int:
         return 1
 
     try:
+        repo_root = quest_owner(quest_dir)
         state = load_state(quest_dir)
-    except StateError as exc:
+    except (StateError, ValueError, OSError, RuntimeError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
     if state.get("status") != "complete":
@@ -490,6 +492,13 @@ def main() -> int:
     except ValueError:
         print(
             f"Error: invalid date '{args.date}'. Expected YYYY-MM-DD.",
+            file=sys.stderr,
+        )
+        return 1
+
+    if quest_dir.resolve().parent.name != ".quest":
+        print(
+            "Error: completion requires an owner’s .quest/<id> directory",
             file=sys.stderr,
         )
         return 1
@@ -512,23 +521,6 @@ def main() -> int:
     journal_path = None
     celebration_path = None
     if not args.skip_journal:
-        # Find journal directory (walk up to repo root)
-        repo_root = quest_dir.resolve()
-        found = False
-        for _ in range(5):
-            if (repo_root / "docs" / "quest-journal").exists():
-                found = True
-                break
-            parent = repo_root.parent
-            if parent == repo_root:
-                break
-            repo_root = parent
-        if not found:
-            print(
-                f"Error: could not find docs/quest-journal/ above {quest_dir}",
-                file=sys.stderr,
-            )
-            return 1
         journal_dir = repo_root / "docs" / "quest-journal"
         journal_dir.mkdir(parents=True, exist_ok=True)
         journal_file = journal_dir / f"{slug}_{completion_date.isoformat()}.md"

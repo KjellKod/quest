@@ -143,6 +143,12 @@ The installer:
 - Updates `AGENTS.md` in place only when it still matches the stored Quest-managed checksum
 - Self-updates when a newer version is available
 
+### Working across repositories
+
+Start Quest in its own checkout, in a project with Quest installed, or in an installed parent folder containing multiple projects. For example, from a parent folder ask Quest to change the API in `backend/`, update `frontend/` and edit a plain `notes/` directory. Name the targets in the request. They need no extra installation.
+
+The starting Quest owns one plan and one approval. Its helpers and role instructions stay together. Each target keeps its own local rules and tests. A linked worktree uses the main checkout’s shared state and settings while edits stay in the worktree. On resume use the original quest directory. Clear a stale `QUEST_REPO_ROOT` or point it to the owner if validation reports a conflict.
+
 ### Consumer CI ownership
 
 Normal Quest installs and updates manage the framework, while your repository

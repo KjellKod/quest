@@ -77,6 +77,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         default="",
         help="Optional Claude model override (passed through if provided)",
     )
+    parser.add_argument("--agents", help="Session agent definitions as JSON")
     parser.add_argument("--agent", default="", help="Optional Claude session persona")
     parser.add_argument("--effort", choices=["low", "medium", "high", "xhigh", "max"])
     parser.add_argument(
@@ -164,6 +165,7 @@ def run_claude(
     disallowed_tools: str,
     effort: str | None = None,
     persona: str | None = None,
+    agents: str | None = None,
 ) -> dict[str, Any]:
     cmd = ["claude", "--print", prompt, "--output-format", output_format]
     # `claude` is the runtime-family sentinel meaning account-default model —
@@ -173,6 +175,8 @@ def run_claude(
         cmd.extend(["--model", model])
     if effort:
         cmd.extend(["--effort", effort])
+    if agents:
+        cmd.extend(["--agents", agents])
     if persona:
         cmd.extend(["--agent", persona])
     if system_prompt:
@@ -250,6 +254,7 @@ def main(argv: list[str] | None = None) -> int:
         model=args.model,
         effort=args.effort,
         persona=args.agent,
+        agents=args.agents,
         system_prompt=args.system_prompt,
         append_system_prompt=args.append_system_prompt,
         permission_mode=args.permission_mode,

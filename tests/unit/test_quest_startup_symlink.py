@@ -356,3 +356,14 @@ def test_apply_quest_symlink_present_recreates_deleted_target(tmp_path: Path) ->
     assert shared_quest.is_dir()
     assert worktree_quest.is_symlink()
     assert worktree_quest.resolve() == shared_quest.resolve()
+
+
+def test_worktree_with_separate_git_dir_keeps_owner(tmp_path: Path) -> None:
+    owner = _init_repo(tmp_path / "owner")
+    _git(owner, "init", "--separate-git-dir", str(owner / ".git-data"))
+    settings = _write_allowlist(owner, "worktree")
+    created = _run_startup(owner, settings, "sample", "worktree")
+    assert created["status"] == "created", created
+    linked = Path(created["worktree_path"])
+    assert (linked / ".quest").resolve() == owner / ".quest"
+    assert _run_startup(linked, settings, "again", "none")["status"] == "skipped"

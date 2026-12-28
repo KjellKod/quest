@@ -12,6 +12,8 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from quest_runtime.layout import check_owner, read_settings
+
 DEFAULT_BRANCH_MODE = "branch"
 DEFAULT_BRANCH_PREFIX = "quest/"
 DEFAULT_WORKTREE_ROOT = ".worktrees/quest"
@@ -58,23 +60,6 @@ def git_success(repo_root: Path, *args: str) -> bool:
     return result.returncode == 0
 
 
-def load_allowlist(path: Path) -> dict[str, Any]:
-    if not path.is_file():
-        return {}
-    return json.loads(path.read_text(encoding="utf-8"))
-
-
-def detect_requested_branch_mode(args: argparse.Namespace, allowlist_path: Path) -> str:
-    if args.mode:
-        return args.mode
-    try:
-        allowlist = load_allowlist(allowlist_path)
-    except Exception:
-        return DEFAULT_BRANCH_MODE
-    startup = allowlist.get("quest_startup") or {}
-    return str(startup.get("branch_mode", DEFAULT_BRANCH_MODE))
-
-
 def detect_default_branch(repo_root: Path, current_branch: str) -> str:
     remote_head = run_git(
         repo_root,
@@ -96,7 +81,9 @@ def detect_default_branch(repo_root: Path, current_branch: str) -> str:
 
 
 def is_git_repo(repo_root: Path) -> bool:
-    return git_success(repo_root, "rev-parse", "--is-inside-work-tree")
+    # A plain directory inside a repository must never switch the enclosing branch.
+    top = run_git(repo_root, "rev-parse", "--show-toplevel", check=False)
+    return bool(top) and Path(top).resolve() == repo_root.resolve()
 
 
 def safe_is_git_repo(repo_root: Path) -> bool:
@@ -126,35 +113,28 @@ def repo_dirty(repo_root: Path) -> bool:
 
 def resolve_shared_quest_dir(workdir: Path) -> Path | None:
     """Return the main repo's shared .quest dir for a linked worktree."""
-    try:
-        common_dir_raw = run_git(
-            workdir,
-            "rev-parse",
-            "--path-format=absolute",
-            "--git-common-dir",
-            check=True,
-        )
-    except Exception:
-        try:
-            common_dir_raw = run_git(
-                workdir,
-                "rev-parse",
-                "--git-common-dir",
-                check=True,
-            )
-        except Exception:
-            return None
-
-    common_dir = Path(common_dir_raw)
-    if not common_dir.is_absolute():
-        common_dir = (workdir / common_dir).resolve()
-    else:
-        common_dir = common_dir.resolve()
-
-    main_root = common_dir.parent.resolve()
-    if main_root == workdir.resolve():
+    common = (workdir / run_git(workdir, "rev-parse", "--git-common-dir")).resolve()
+    git_dir = Path(run_git(workdir, "rev-parse", "--absolute-git-dir")).resolve()
+    if git_dir == common:
         return None
-    return main_root / ".quest"
+
+    # A linked submodule stores metadata under .git/modules. Its core.worktree
+    # is relative to the common Git directory, not the linked checkout.
+    if common.name == ".git":
+        return common.parent / ".quest"
+    worktree = run_git(workdir, "config", "--get", "core.worktree", check=False)
+    if worktree:
+        return (common / worktree).resolve() / ".quest"
+
+    # --separate-git-dir may place metadata outside the main checkout.
+    for candidate in ((workdir / ".quest").resolve().parent, common.parent):
+        if candidate != workdir and is_git_repo(candidate):
+            if (
+                Path(run_git(candidate, "rev-parse", "--absolute-git-dir")).resolve()
+                == common
+            ):
+                return candidate / ".quest"
+    raise ValueError("Cannot identify the primary checkout for shared Quest state")
 
 
 def _unique_destination(path: Path) -> Path:
@@ -299,38 +279,43 @@ def main() -> int:
     args = parse_args()
     repo_root = Path(args.repo_root).resolve()
     allowlist_path = Path(args.allowlist)
-    if not allowlist_path.is_absolute():
-        allowlist_path = (repo_root / allowlist_path).resolve()
-    requested_branch_mode = detect_requested_branch_mode(args, allowlist_path)
-
-    if not SAFE_SLUG_RE.match(args.slug) or ".." in args.slug:
-        payload = build_result(
-            status="blocked",
-            vcs_available=safe_is_git_repo(repo_root),
-            branch=None,
-            branch_mode="none",
-            requested_branch_mode=requested_branch_mode,
-            current_branch=None,
-            default_branch=None,
-            branch_created=False,
-            worktree_path=None,
-            message=(
-                f"Invalid slug '{args.slug}'. "
-                "Slugs must be lowercase alphanumeric with single hyphens, "
-                "no path separators or '..'."
-            ),
-        )
-        print(json.dumps(payload, indent=2))
-        return 0
+    requested_branch_mode = args.mode or DEFAULT_BRANCH_MODE
 
     try:
-        allowlist = load_allowlist(allowlist_path)
+        vcs_available = is_git_repo(repo_root)
+        shared = resolve_shared_quest_dir(repo_root) if vcs_available else None
+        owner = shared.parent if shared else repo_root
+        current_worktree = repo_root if shared else None
+        check_owner(owner, linking=current_worktree)
+        if not allowlist_path.is_absolute():
+            allowlist_path = owner / allowlist_path
+        allowlist = read_settings(allowlist_path) or {}
         startup = allowlist.get("quest_startup") or {}
         requested_branch_mode = args.mode or startup.get(
             "branch_mode", DEFAULT_BRANCH_MODE
         )
         branch_prefix = startup.get("branch_prefix", DEFAULT_BRANCH_PREFIX)
         worktree_root = startup.get("worktree_root", DEFAULT_WORKTREE_ROOT)
+
+        if not SAFE_SLUG_RE.match(args.slug) or ".." in args.slug:
+            payload = build_result(
+                status="blocked",
+                vcs_available=vcs_available,
+                branch=None,
+                branch_mode="none",
+                requested_branch_mode=requested_branch_mode,
+                current_branch=None,
+                default_branch=None,
+                branch_created=False,
+                worktree_path=None,
+                message=(
+                    f"Invalid slug '{args.slug}'. "
+                    "Slugs must be lowercase alphanumeric with single hyphens, "
+                    "no path separators or '..'."
+                ),
+            )
+            print(json.dumps(payload, indent=2))
+            return 0
 
         if requested_branch_mode not in VALID_BRANCH_MODES:
             payload = build_result(
@@ -351,7 +336,7 @@ def main() -> int:
             print(json.dumps(payload, indent=2))
             return 0
 
-        if not is_git_repo(repo_root):
+        if not vcs_available:
             payload = build_result(
                 status="skipped",
                 vcs_available=False,
@@ -403,7 +388,7 @@ def main() -> int:
                 current_branch=current_branch,
                 default_branch=default_branch,
                 branch_created=False,
-                worktree_path=None,
+                worktree_path=current_worktree,
                 quest_symlink=current_quest_symlink,
                 message=f"Already on branch {current_branch} — skipping quest startup branch creation.",
             )
@@ -420,7 +405,7 @@ def main() -> int:
                 current_branch=current_branch,
                 default_branch=default_branch,
                 branch_created=False,
-                worktree_path=None,
+                worktree_path=current_worktree,
                 quest_symlink=current_quest_symlink,
                 message="Quest startup branch mode disabled — staying on the current branch.",
             )
@@ -478,7 +463,7 @@ def main() -> int:
                 current_branch=current_branch,
                 default_branch=default_branch,
                 branch_created=True,
-                worktree_path=None,
+                worktree_path=current_worktree,
                 quest_symlink=current_quest_symlink,
                 message=f"Created and checked out quest branch {branch_name}.",
             )
@@ -519,7 +504,7 @@ def main() -> int:
 
         quest_symlink = combine_quest_symlink_outcomes(
             current_quest_symlink,
-            ensure_shared_quest_symlink(repo_root, worktree_path),
+            apply_quest_symlink(worktree_path / ".quest", owner / ".quest"),
         )
 
         payload = build_result(

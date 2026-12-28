@@ -22,7 +22,6 @@
 # incentivizes agents to write handoff.json and pushes the system toward
 # structured handoff as the norm rather than the exception.
 
-REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
 SCRIPT_NAME="$(basename "$0")"
 
 ERRORS=0
@@ -239,16 +238,11 @@ validate_orchestration_json() {
     return
   fi
 
-  if ! command -v python3 >/dev/null 2>&1; then
-    fail "python3 is required to validate saved effort; install Python 3 and retry."
-    return
-  fi
-
-  local effort_error runtime_dir
-  runtime_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-  effort_error=$(PYTHONPATH="$runtime_dir${PYTHONPATH:+:$PYTHONPATH}" python3 - "$orch_file" "$QUEST_MODE" 2>&1 <<'PYTHON'
+  local effort_error
+  effort_error=$(python3 -I - "$SCRIPT_DIR" "$orch_file" "$QUEST_MODE" 2>&1 <<'PYTHON'
 import json
 import sys
+sys.path.insert(0, sys.argv.pop(1))
 
 try:
     from quest_runtime.orchestration import validate_effort_config
@@ -365,8 +359,9 @@ validate_human_replan() {
   local quest_dir="$1"
   local current="$2"
   local output
-  output=$(PYTHONPATH="$REPO_ROOT/scripts${PYTHONPATH:+:$PYTHONPATH}" python3 - "$quest_dir" "$current" <<'PY'
+  output=$(python3 -I - "$SCRIPT_DIR" "$quest_dir" "$current" <<'PY'
 import sys
+sys.path.insert(0, sys.argv.pop(1))
 from quest_runtime.state import validate_pending_replan
 
 try:
@@ -436,7 +431,7 @@ check_file() {
 
 validate_review_findings_schema() {
   local findings_file="$1"
-  local validator="$REPO_ROOT/scripts/quest_review_intelligence.py"
+  local validator="$SCRIPT_DIR/quest_review_intelligence.py"
 
   if [ ! -f "$validator" ]; then
     fail "Semantic check: review findings validator not found at $validator"
@@ -457,7 +452,7 @@ validate_review_backlog_schema() {
   local backlog_file="$1"
   local original_actionable="$REVIEW_BACKLOG_ACTIONABLE_COUNT"
   local original_human="$REVIEW_BACKLOG_HUMAN_DECISION_COUNT"
-  local validator="$REPO_ROOT/scripts/quest_review_intelligence.py"
+  local validator="$SCRIPT_DIR/quest_review_intelligence.py"
 
   if ! read_review_backlog_actionable_count "$backlog_file"; then
     return 1
@@ -551,7 +546,7 @@ validate_plan_phase_backlog() {
   #      producer can otherwise emit review-style semantics under phase="plan"
   #      and still pass schema checks.
   local backlog_file="$1"
-  local validator="$REPO_ROOT/scripts/quest_review_intelligence.py"
+  local validator="$SCRIPT_DIR/quest_review_intelligence.py"
 
   if [ ! -f "$validator" ]; then
     fail "Semantic check: review backlog validator not found at $validator"
@@ -923,6 +918,19 @@ main() {
     echo "Error: Quest directory not found: $quest_dir" >&2
     exit 2
   fi
+
+  if ! command -v python3 >/dev/null 2>&1; then
+    fail "python3 is required to validate saved effort; install Python 3 and retry."
+    return 1
+  fi
+
+  local SCRIPT_DIR REPO_ROOT
+  SCRIPT_DIR="$(python3 -I -c 'import pathlib,sys; print(pathlib.Path(sys.argv[1]).resolve().parent)' "${BASH_SOURCE[0]}")" || return 1
+  if [ ! -f "$SCRIPT_DIR/quest_runtime/layout.py" ]; then
+    fail "Quest runtime unavailable; reinstall Quest before retrying."
+    return 1
+  fi
+  REPO_ROOT=$(python3 -I "$SCRIPT_DIR/quest_runtime/layout.py" "$quest_dir") || return 1
 
   echo "=== Quest State Validation ==="
   echo "Quest dir: $quest_dir"

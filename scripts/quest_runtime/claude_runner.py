@@ -274,6 +274,26 @@ def unique_dirs(paths: Iterable[str | Path]) -> list[str]:
     return ordered
 
 
+def _installed_agent_args(persona: str) -> list[str]:
+    """Pin the installed wrapper above a same-name project agent in the target."""
+    wrapper = _SCRIPTS_DIR.parent / ".claude/agents" / f"{persona}.md"
+    # Shipped wrappers use single-line fields and a comma-separated tools list.
+    try:
+        _, header, prompt = wrapper.read_text(encoding="utf-8").split("---", 2)
+        fields = dict(line.split(": ", 1) for line in header.strip().splitlines())
+        tools = [tool.strip() for tool in fields["tools"].split(",")]
+        if fields["name"] != persona or not prompt.strip() or not all(tools):
+            raise ValueError
+        definition = {
+            "description": fields["description"],
+            "prompt": prompt.strip(),
+            "tools": tools,
+        }
+    except (OSError, ValueError, KeyError) as exc:
+        raise ValueError(f"Invalid installed Claude role: {wrapper}") from exc
+    return ["--agents", json.dumps({persona: definition}), "--agent", persona]
+
+
 def build_bridge_cmd(
     *,
     cwd: str | Path,
@@ -305,7 +325,7 @@ def build_bridge_cmd(
     if effort is not None:
         cmd.extend(["--effort", effort])
     if persona:
-        cmd.extend(["--agent", persona])
+        cmd.extend(_installed_agent_args(persona))
     if append_system_prompt:
         cmd.extend(["--append-system-prompt", append_system_prompt])
     if add_dirs:
@@ -367,7 +387,7 @@ def build_bg_cmd(
     if effort is not None:
         cmd.extend(["--effort", effort])
     if persona:
-        cmd.extend(["--agent", persona])
+        cmd.extend(_installed_agent_args(persona))
     if append_system_prompt:
         cmd.extend(["--append-system-prompt", append_system_prompt])
     if teardown_on_needs_human:

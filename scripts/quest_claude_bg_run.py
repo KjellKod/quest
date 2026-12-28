@@ -725,6 +725,8 @@ class BgRunner:
             argv += ["--model", self.a.model]
         if self.a.effort:
             argv += ["--effort", self.a.effort]
+        if self.a.agents:
+            argv += ["--agents", self.a.agents]
         if self.a.agent:
             argv += ["--agent", self.a.agent]
         if self.a.append_system_prompt:
@@ -1367,6 +1369,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--agent", help="Optional Claude session persona from installed agents"
     )
+    p.add_argument("--agents", help="Session agent definitions as JSON")
     p.add_argument("--append-system-prompt", help="Additional session instructions")
     p.add_argument("--permission-mode", default="bypassPermissions")
     p.add_argument("--add-dir", action="append", default=[])

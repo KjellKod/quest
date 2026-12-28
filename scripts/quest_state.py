@@ -20,11 +20,11 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import subprocess
 import sys
 from pathlib import Path
 
+from quest_runtime.layout import quest_owner
 from quest_runtime.state import (
     PhaseMismatchError,
     ReplanError,
@@ -51,7 +51,6 @@ def run_validator(quest_dir: str, target_phase: str) -> tuple[int, str]:
         ["bash", str(validator), quest_dir, target_phase],
         capture_output=True,
         text=True,
-        cwd=os.environ.get("QUEST_REPO_ROOT", str(validator.parent.parent)),
     )
     combined = result.stdout + result.stderr
     return result.returncode, combined
@@ -131,7 +130,12 @@ def main() -> int:
 
     # Resolve to absolute path once so validator subprocess and Python
     # process both target the same state.json regardless of cwd.
-    quest_dir = str(Path(args.quest_dir).resolve())
+    try:
+        quest_dir = str(Path(args.quest_dir).resolve())
+        quest_owner(Path(quest_dir))
+    except (ValueError, OSError, RuntimeError) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
 
     target_phase = args.transition or args.phase
 
