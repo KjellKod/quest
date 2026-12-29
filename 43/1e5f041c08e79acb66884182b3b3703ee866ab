@@ -1,0 +1,33 @@
+.skills/quest/delegation/workflow.md
+  s_e90c067be90964::t_4973da5ff55b0d 1355-1357,1362
+docs/guides/quest_setup.md
+  s_ee3d40afc8cb58::t_2c288f4afb70ae 154
+scripts/quest_update_check.sh
+  s_e90c067be90964::t_dc2359a1a38ac1 4-5,27-29,44-58
+tests/integration/test_quest_update_check.py
+  s_e90c067be90964::t_4fb8cb5dfb2ecd 3,92-107,172-176
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "431e5f041c08e79acb66884182b3b3703ee866ab",
+  "prompts": {},
+  "sessions": {
+    "s_e90c067be90964": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2a598-6338-7663-9911-803143014014",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KjellKod <kjell.hedstrom@gmail.com>"
+    },
+    "s_ee3d40afc8cb58": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "01a2a598-6338-7663-9911-803143014014",
+        "model": "unknown"
+      },
+      "human_author": "KjellKod <kjell.hedstrom@gmail.com>"
+    }
+  }
+}
