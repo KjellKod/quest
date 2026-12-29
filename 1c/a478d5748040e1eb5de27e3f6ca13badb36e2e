@@ -1,0 +1,33 @@
+.skills/quest/delegation/workflow.md
+  s_ee3d40afc8cb58::t_d6a71aabd4cd0c 1350,1352,1355,1358-1369
+  s_ee3d40afc8cb58::t_f365fc44c403c2 1370-1371
+scripts/quest_update_check.sh
+  s_ee3d40afc8cb58::t_d6a71aabd4cd0c 24-46,48-49
+  s_ee3d40afc8cb58::t_0cd0dd0e00352f 1-23,47,50-68
+docs/guides/quest_setup.md
+  s_ee3d40afc8cb58::t_d6a71aabd4cd0c 154
+  s_ee3d40afc8cb58::t_8ae733925faaed 152-153,155-157
+tests/integration/test_quest_update_check.py
+  s_ee3d40afc8cb58::t_91f74eea8e91ec 25-101,108,114
+  s_ee3d40afc8cb58::t_ba9e20a9018c76 1-24,102-107,109-113,115-175
+.quest-manifest
+  s_ee3d40afc8cb58::t_468501750301ee 129
+.quest-source
+  s_ee3d40afc8cb58::t_aa9c80896ce90e 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "1ca478d5748040e1eb5de27e3f6ca13badb36e2e",
+  "prompts": {},
+  "sessions": {
+    "s_ee3d40afc8cb58": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "01a2a598-6338-7663-9911-803143014014",
+        "model": "unknown"
+      },
+      "human_author": "KjellKod <kjell.hedstrom@gmail.com>"
+    }
+  }
+}
