@@ -149,6 +149,12 @@ Start Quest in its own checkout, in a project with Quest installed, or in an ins
 
 The starting Quest owns one plan and one approval. Its helpers and role instructions stay together. Each target keeps its own local rules and tests. A linked worktree uses the main checkout’s shared state and settings while edits stay in the worktree. On resume use the original quest directory. Clear a stale `QUEST_REPO_ROOT` or point it to the owner if validation reports a conflict.
 
+### Update checks
+
+At completion, Quest checks for updates only when installed at the originating Git repository root. Source checkouts, parent installations and secondary targets are skipped. Set `update_check.enabled` to `false` in `.ai/allowlist.json` to disable the network check. By default checks are enabled and run at most once every seven days after a successful check. Set `update_check.interval_days` to change that interval.
+
+An available update requires a clear yes in chat. Silence and Build auto-approval leave the installation unchanged. The installer may ask separately about settings migrations.
+
 ### Consumer CI ownership
 
 Normal Quest installs and updates manage the framework, while your repository
