@@ -1352,12 +1352,14 @@ You are Code Reviewer B.
    Capture the single status below as `update_status`. Only `available` warrants an offer. On any other result or error, finish quietly.
 
    ```bash
-   bash "$installation_root/scripts/quest_update_check.sh" "$owner_root" "${layout:-unknown}"
+   update_reply=
+   update_status=$(bash "$installation_root/scripts/quest_update_check.sh" "$owner_root" "${layout:-unknown}") || update_status=skipped
+   printf '%s\n' "$update_status"
    ```
 
    Ask in chat, “Quest update available. Update Quest in <owner path> from main now?” Start with an empty `update_reply` for this offer. Set it to `yes` only for a clear affirmative reply to this question. Build approval, auto-approval and previous replies never count. With no reply or an unclear answer, leave Quest unchanged. On refusal, confirm the update was skipped and stop.
 
-   After consent, run this once. Keep the installer's separate migration prompts. Report refusal or failure and stop. Never retry or use `--force`.
+   After consent, run this once. In a new shell, use this offer’s paths, layout, status and confirmed reply. Keep the installer's separate migration prompts. Report refusal or failure and stop. Never retry or use `--force`.
 
    ```bash
    if [[ "${update_status:-}" == available && "${update_reply:-}" == yes &&

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Usage: bash quest_update_check.sh <absolute-owner-root> <layout>
 # Report availability only. Consent and installation belong to the chat workflow.
-exec python3 -I -B - "${BASH_SOURCE[0]}" "$@" <<'PY'
+# Exclude site packages so a partial install cannot import another checkout.
+exec python3 -I -B -S - "${BASH_SOURCE[0]}" "$@" <<'PY'
 import json
 import os
 import re
@@ -22,9 +23,10 @@ def check():
         return "skipped"
 
     sys.path.insert(0, str(root / "scripts"))
-    from quest_runtime.layout import check_owner
-
     try:
+        import fcntl
+        from quest_runtime.layout import check_owner
+
         check_owner(root)
         config = json.loads((root / ".ai/allowlist.json").read_text(encoding="utf-8"))
         settings = config.get("update_check", {}) if isinstance(config, dict) else None
@@ -33,20 +35,27 @@ def check():
         days = settings.get("interval_days", 7)
         if type(days) is not int or days < 1:
             return "skipped"
-        local = (root / ".quest-version").read_text(encoding="ascii").strip()
-        if not re.fullmatch("[0-9a-f]{40}", local):
-            return "skipped"
-        stamp = root / ".quest-last-check"
-        now = int(time.time())
-        if stamp.is_symlink() or (stamp.exists() and now - int(stamp.read_text()) < days * 86400):
-            return "skipped"
         # The installer changes directory to Git's top level. Never offer another root.
         top = subprocess.check_output(
             ["git", "rev-parse", "--show-toplevel"], cwd=root, stderr=subprocess.DEVNULL, text=True,
         ).strip()
         if not top or Path(top).resolve() != root:
             return "skipped"
-    except (OSError, ValueError, subprocess.SubprocessError):
+        # Only one completion checks this installation. Others can finish immediately.
+        with (root / ".quest-version").open(encoding="ascii") as version:
+            fcntl.flock(version, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            local = version.read().strip()
+            if not re.fullmatch("[0-9a-f]{40}", local):
+                return "skipped"
+            return check_if_due(root, local, days)
+    except (ImportError, OSError, ValueError, subprocess.SubprocessError):
+        return "skipped"
+
+
+def check_if_due(root: Path, local: str, days: int) -> str:
+    stamp = root / ".quest-last-check"
+    now = int(time.time())
+    if stamp.is_symlink() or (stamp.exists() and now - int(stamp.read_text()) < days * 86400):
         return "skipped"
 
     ref = "refs/heads/main"

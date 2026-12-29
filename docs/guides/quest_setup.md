@@ -151,7 +151,7 @@ The starting Quest owns one plan and one approval. Its helpers and role instruct
 
 ### Update checks
 
-At completion, Quest checks for updates only when installed at the originating Git repository root. Source checkouts, parent installations and secondary targets are skipped. Set `update_check.enabled` to `false` in `.ai/allowlist.json` to disable the network check. By default checks are enabled and run at most once every seven days after a successful check. Set `update_check.interval_days` to change that interval.
+At completion, Quest checks for updates only for installer-managed installations at the originating Git repository root. Source checkouts, parent installations and secondary targets are skipped. Set `update_check.enabled` to `false` in `.ai/allowlist.json` to disable the network check. By default checks are enabled and run at most once every seven days after a successful check. Set `update_check.interval_days` to change that interval.
 
 An available update requires a clear yes in chat. Silence and Build auto-approval leave the installation unchanged. The installer may ask separately about settings migrations.
 

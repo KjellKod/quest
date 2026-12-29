@@ -1,5 +1,6 @@
 """Run completion commands with a fake upstream and a counting installer."""
 
+import fcntl
 import json
 import os
 import re
@@ -88,6 +89,22 @@ def test_opt_out_invalid_settings_and_ambiguous_layouts_stay_offline(project):
     assert calls() == []
 
 
+def test_incomplete_installation_skips_quietly(project, capfd):
+    shutil.rmtree(project / "scripts/quest_runtime")
+    assert check(project) == "skipped"
+    assert capfd.readouterr().err == ""
+    assert calls() == []
+
+
+def test_overlapping_check_skips_while_another_holds_the_version_lock(project):
+    with (project / ".quest-version").open() as version:
+        fcntl.flock(version, fcntl.LOCK_EX)
+        assert check(project) == "skipped"
+    assert calls() == []
+    assert check(project) == "available"
+    assert calls() == ["remote"]
+
+
 def test_conflicting_owner_stays_offline(project, monkeypatch):
     monkeypatch.setenv("QUEST_REPO_ROOT", str(project.parent))
     assert check(project) == "skipped"
@@ -152,7 +169,11 @@ def test_installed_completion_requires_one_explicit_yes(installed_candidate, pro
             text=True,
         )
 
-    result = run(probe)
+    env.pop("update_status", None)
+    result = run(
+        probe + '\n[[ "$update_status" == available && -z "$update_reply" ]]',
+        update_reply="yes",
+    )
     assert result.returncode == 0 and result.stdout.strip() == "available"
     for reply in [
         {},
