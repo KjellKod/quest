@@ -1,0 +1,125 @@
+scripts/quest_claude_runner.py
+  s_a2468c9d13cefa::t_356578565c556c 134-135,168,202-205,254-257
+README.md
+  s_a2468c9d13cefa::t_b0765c3618ca51 65,128,153
+docs/guides/quest_presentation.md
+  s_a2468c9d13cefa::t_1f8ba09644dc6f 141,147
+scripts/README.md
+  s_a2468c9d13cefa::t_b0765c3618ca51 14-15
+  s_a2468c9d13cefa::t_1f8ba09644dc6f 21
+docs/guides/model-routing.md
+  s_a2468c9d13cefa::t_08e0854a803924 29-31
+  s_a2468c9d13cefa::t_305be8d268e43c 32-33
+  s_90f6adcabe946c::t_8243c92ca7e73b 25-27
+  s_a2468c9d13cefa::t_9d88d729d7c3fe 1-24,28,34-64
+tests/unit/test_quest_brief_template_router_section.py
+  s_a2468c9d13cefa::t_17dc3f919584c1 13-14,16
+  s_90f6adcabe946c::t_240e45715e7bc8 22-24
+scripts/quest_claude_bridge.py
+  s_a2468c9d13cefa::t_8a9e4a4ecf35ab 7-9,17,179,182,185,208
+  s_a2468c9d13cefa::t_76344f2d739159 24,33-38,224-227,297-298
+.ai/allowlist.json
+  s_a2468c9d13cefa::t_568b9b3ce179a4 38,40,44
+.skills/quest/delegation/workflow.md
+  s_a2468c9d13cefa::t_6a695051bfc5b4 51-52
+  s_a2468c9d13cefa::t_272f5f18f2bd62 43,201,249,1400
+  s_a2468c9d13cefa::t_c1672c94b1b2b4 115-116,135-136,250
+tests/unit/test_quest_claude_bg_run.py
+  s_a2468c9d13cefa::t_fb0ed48173d55f 68-72,90-94,97-98,1889-2009,2015,2025,2034-2037,2039-2199
+  s_90f6adcabe946c::t_a1fd320913628a 2026
+  s_c7ca996a1dadd0::t_7dea85cc9a4ceb 32,50-53,2010-2014,2016-2024,2027-2033,2038
+scripts/quest_preflight.sh
+  s_a2468c9d13cefa::t_c1672c94b1b2b4 534
+  s_a2468c9d13cefa::t_c14b5a6b3ae56b 548
+docs/guides/quest_setup.md
+  s_a2468c9d13cefa::t_b0765c3618ca51 275-287,345-350,358,368
+  s_a2468c9d13cefa::t_01457f9e727c91 406-413
+  s_a2468c9d13cefa::t_9d88d729d7c3fe 420-425
+scripts/quest_runtime/orchestration.py
+  s_a2468c9d13cefa::t_42d77ae6900e69 520
+  s_a2468c9d13cefa::t_08ff9c6057f080 39,41,45
+  s_a2468c9d13cefa::t_568b9b3ce179a4 511-517,521
+scripts/quest_claude_bg_run.py
+  s_a2468c9d13cefa::t_8ec52eac48c049 115-120,300,945-958,1171-1172
+  s_a2468c9d13cefa::t_84c78cec7f0807 158-173,404-412,515-549,555-559,564-565,570-595,597-601,613-616,849,851-856,925,928,1138-1144,1146,1169-1170,1173-1175,1222,1408,1432-1435
+  s_a2468c9d13cefa::t_fe15df703553d8 70,72,85,290-293,309
+  s_a2468c9d13cefa::t_c1672c94b1b2b4 550-554,560-563,566-569,596
+.skills/quest/SKILL.md
+  s_a2468c9d13cefa::t_f19435e0583a7c 77,81,281
+  s_a2468c9d13cefa::t_6a695051bfc5b4 245-246,264
+scripts/quest_runtime/claude_runner.py
+  s_a2468c9d13cefa::t_2729cdaf6dac13 1051,1093,1102-1103,1128
+  s_a2468c9d13cefa::t_b8085eab830a08 1071,1073,1091-1092,1192
+  s_a2468c9d13cefa::t_4c8e933e83d75c 1054-1056
+  s_a2468c9d13cefa::t_8a9e4a4ecf35ab 5-8,62-65,110,117,489-492,643,735,750,781,839,897-915,1009,1068,1127,1193,1212
+  s_a2468c9d13cefa::t_53aaa404e6b3b0 1094-1096
+tests/unit/test_quest_claude_bridge.py
+  s_a2468c9d13cefa::t_6849459c2784b8 123-158,162-173
+  s_a2468c9d13cefa::t_53aaa404e6b3b0 159-161
+  s_a2468c9d13cefa::t_c29f4fda224244 57,59-61,63,65,74,76-77,88-91
+tests/unit/test_quest_runtime.py
+  s_a2468c9d13cefa::t_5027c180408f14 1153-1158
+  s_a2468c9d13cefa::t_5ccb3a5a490fca 1651,1660-1730
+  s_a2468c9d13cefa::t_4c8e933e83d75c 1946-1948
+  s_a2468c9d13cefa::t_83957028d54089 13
+  s_a2468c9d13cefa::t_ac64f2c984a45d 1837,1859,1873,1886-1900,1917,1931,1940-1941,1943
+  s_a2468c9d13cefa::t_867d8527a8f1dc 6,9,1777,1782-1834
+  s_a2468c9d13cefa::t_53aaa404e6b3b0 1838-1840
+  s_a2468c9d13cefa::t_cfa90d5f813468 1949-1988
+  s_a2468c9d13cefa::t_58eb074efba848 1652-1659
+  s_a2468c9d13cefa::t_face9eb4af8214 1731-1733,1778-1779,1835-1836,1944-1945
+docs/quest-journal/current-model-routing_2026-12-30.md
+  s_90f6adcabe946c::t_54271e16651b3d 1-3,76-78,80-82,84-92,96,117-119,148-155,159-160,164-165,169-173,175-181,183-185,187-190,192-200,202,204-206
+  s_a2468c9d13cefa::t_626955e2c859e0 6,16,73
+  s_90f6adcabe946c::t_9df0c78314245b 4-5,7-15,17-72,74-75,79,83,93-95,97-116,120-147,156-158,161-163,166-168,174,182,186,191,201,203
+.ai/quest.md
+  s_a2468c9d13cefa::t_b0765c3618ca51 43-44,97-100,135
+  s_a2468c9d13cefa::t_1f8ba09644dc6f 134
+.quest-manifest
+  s_a2468c9d13cefa::t_17dc3f919584c1 45
+docs/quest-journal/README.md
+  s_90f6adcabe946c::t_9df0c78314245b 9
+docs/quest-journal/celebrations/current-model-routing_2026-12-30.md
+  s_90f6adcabe946c::t_54271e16651b3d 1,3,5,7,9,11,13,15
+  s_90f6adcabe946c::t_9df0c78314245b 2,4,6,8,10,12,14,16
+tests/integration/test_quest_effort_install.py
+  s_90f6adcabe946c::t_eaae6f518caade 108-111
+tests/test-quest-orchestration.sh
+  s_90f6adcabe946c::t_34554cc4e3553b 223,226,239,241,245
+tests/unit/test_codex_runner.py
+  s_a2468c9d13cefa::t_ac90bec4d33db6 35-36,200-225
+tests/unit/test_quest_effort.py
+  s_a2468c9d13cefa::t_ea473c77e72dff 30-31,43-44,127-166
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "04e2b6d6e65548d4ed84b7cd3b9029ea04f0aa8d",
+  "prompts": {},
+  "sessions": {
+    "s_90f6adcabe946c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "01a2c84c-a747-7543-901c-bc802a2b6a49",
+        "model": "unknown"
+      },
+      "human_author": "KjellKod <kjell.hedstrom@gmail.com>"
+    },
+    "s_a2468c9d13cefa": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c84c-a747-7543-901c-bc802a2b6a49",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "KjellKod <kjell.hedstrom@gmail.com>"
+    },
+    "s_c7ca996a1dadd0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "01a2c847-ee79-7753-835f-17be7355878f",
+        "model": "unknown"
+      },
+      "human_author": "KjellKod <kjell.hedstrom@gmail.com>"
+    }
+  }
+}
