@@ -88,6 +88,8 @@ def test_run_claude_passes_pin_environment_and_preserves_text(monkeypatch) -> No
     assert result["stdout"] == "ok"
     assert env["CLAUDE_CODE_DISABLE_MODEL_ACCESS_FALLBACK"] == "1"
     assert env["CLAUDE_CODE_EFFORT_LEVEL"] == "high"
+    assert captured[captured.index("--model") + 1] == "claude-opus-5-6"
+    assert captured[captured.index("--effort") + 1] == "high"
     assert captured[captured.index("--output-format") + 1] == "text"
     assert captured[2] == EXACT_PROMPT
     assert captured[captured.index("--agents") + 1] == '{"builder":{"prompt":"origin"}}'

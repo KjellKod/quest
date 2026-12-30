@@ -330,6 +330,7 @@ class DispatchResult:
     row: dict[str, Any] | None
     reset_at: str | None = None
     rejected_model: str | None = None
+    previous_outputs: dict[str, bytes] = field(default_factory=dict)
 
 
 def _parse_reset_at(text: str) -> str | None:
@@ -822,6 +823,7 @@ class BgRunner:
         dispatch = self.dispatch_and_confirm(
             message, None, exempt_same_name_short_id=exempt_same_name_short_id
         )
+        dispatch.previous_outputs = outputs
         if dispatch.terminal_status:
             self._restore_outputs(outputs)
         return dispatch
@@ -1194,6 +1196,7 @@ class BgRunner:
                     env.duration_s = round(time.monotonic() - t0, 1)
                     return env
                 short_id, row = dispatch2.short_id, dispatch2.row
+                parked_handoff = dispatch2.previous_outputs
                 env.message = f"resume failed ({dispatch.message}); re-dispatched fresh with the answer"
             elif dispatch.terminal_status:
                 self._copy_dispatch_result(env, dispatch)
@@ -1234,11 +1237,6 @@ class BgRunner:
                 if env.short_id:
                     self._copy_stop_result(env, self.teardown(env.short_id))
                 return env
-
-        # The conversation has moved on (resumed into a new agent, or re-dispatched
-        # fresh); retire the parked parent so it is not orphaned. Respects --keep.
-        if parent_short_id and parent_short_id != short_id:
-            self._copy_stop_result(env, self.teardown(parent_short_id))
 
         # WAIT
         deadline = time.monotonic() + self.a.timeout
@@ -1433,6 +1431,10 @@ class BgRunner:
             self._copy_stop_result(env, stop(env.short_id))
         if env.status == "model_rejected":
             self._restore_outputs(parked_handoff)
+        elif parent_short_id and parent_short_id != short_id:
+            # Confirmation alone does not prove the model was accepted. Retire
+            # the parked parent only after the continuation's outcome is known.
+            self._copy_stop_result(env, self.teardown(parent_short_id))
         env.duration_s = round(time.monotonic() - t0, 1)
         if not env.message and env.status == "ok":
             env.message = "completed; declared artifacts present"

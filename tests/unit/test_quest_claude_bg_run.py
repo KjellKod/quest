@@ -75,6 +75,8 @@ if args[:1] == ["--bg"]:
         eff = "ok"
     if S == "resume_fallback":
         eff = "never_confirm" if is_resume else "ok"
+    if S == "resume_fallback_model_rejected":
+        eff = "never_confirm" if is_resume else "model_rejected"
     sid = "abc12345"
     if eff != "never_confirm":
         st = {"blocked": "blocked", "startup_dialog": "blocked", "model_rejected": "blocked", "rate_limited": "blocked", "incomplete": "done"}.get(eff, "working")
@@ -607,6 +609,59 @@ def test_resume_falls_back_to_fresh_dispatch(shim, tmp_path, monkeypatch):
     assert "re-dispatched" in env.message
     calls = [c.split()[0] for c in _calls(tmp_path)]
     assert "resume" in calls and "bg" in calls  # tried resume, then fresh
+
+
+def test_confirmed_fallback_model_rejection_preserves_parked_outputs_and_parent(
+    shim, tmp_path, monkeypatch
+):
+    parent = _seed_parent(tmp_path)
+    handoff = tmp_path / "handoff.json"
+    parked = b'{"status":"needs_human","questions":["A or B?"]}\n'
+    handoff.write_bytes(parked)
+    artifact = tmp_path / "parked.bin"
+    artifact.write_bytes(b"\xff\xfePARTIAL")
+    monkeypatch.setenv("FAKE_BG_SCENARIO", "resume_fallback_model_rejected")
+    monkeypatch.setenv(
+        "FAKE_BG_TRANSCRIPT",
+        json.dumps(
+            [
+                {
+                    "type": "assistant",
+                    "message": {
+                        "content": [
+                            {
+                                "type": "text",
+                                "text": "There's an issue with the selected model (claude-bad-1).",
+                            }
+                        ]
+                    },
+                }
+            ]
+        ),
+    )
+
+    result = bg.BgRunner(
+        _args(
+            shim,
+            name=parent["name"],
+            resume=PARENT_SID,
+            answer="use A",
+            handoff_file=handoff,
+            wait_for=artifact,
+            transcripts_root=tmp_path,
+            model="claude-bad-1",
+            effort="high",
+        )
+    ).run()
+
+    assert result.status == "model_rejected"
+    assert result.rejected_model == "claude-bad-1"
+    assert result.fell_back is True
+    assert handoff.read_bytes() == parked
+    assert artifact.read_bytes() == b"\xff\xfePARTIAL"
+    assert json.loads((tmp_path / "state.json").read_text()) == [parent]
+    assert "stop abc12345" in _calls(tmp_path)
+    assert "stop parent01" not in _calls(tmp_path)
 
 
 def test_resume_without_answer_is_precondition_failed(shim, tmp_path, monkeypatch):

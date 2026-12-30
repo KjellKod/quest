@@ -86,7 +86,7 @@ Intake -> Plan -> [Dual Review + Arbiter Loop] -> [Gate] -> Implement -> Code Re
 
 Codex runtime policy for Quest:
 - Codex roles run non-interactive (`no questions`, `no needs_human`).
-- If a Codex role cannot comply, Quest retries once with explicit-assumption guidance, then falls back to the equivalent Claude role.
+- If a Codex role cannot proceed safely, it returns `blocked` with a concrete reason. Apply the dispatch workflow's Codex failure policy; changing provider, model or effort requires an explicit user choice.
 - Human Q&A is used only when the Claude path returns `needs_human`.
 
 Codex-led Quest note:
