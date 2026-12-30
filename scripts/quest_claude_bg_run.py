@@ -330,7 +330,6 @@ class DispatchResult:
     row: dict[str, Any] | None
     reset_at: str | None = None
     rejected_model: str | None = None
-    previous_outputs: dict[str, bytes] = field(default_factory=dict)
 
 
 def _parse_reset_at(text: str) -> str | None:
@@ -823,7 +822,6 @@ class BgRunner:
         dispatch = self.dispatch_and_confirm(
             message, None, exempt_same_name_short_id=exempt_same_name_short_id
         )
-        dispatch.previous_outputs = outputs
         if dispatch.terminal_status:
             self._restore_outputs(outputs)
         return dispatch
@@ -1106,11 +1104,12 @@ class BgRunner:
         return failed
 
     def _snapshot_outputs(self, *, include_wait_for: bool) -> dict[str, bytes]:
-        """Capture non-empty parked outputs (handoff + optionally --wait-for) so
+        """Capture parked outputs (handoff + optionally --wait-for) so
         the stale-guard clear can be reversed if a re-dispatch is not confirmed.
 
-        Bytes, not text: --wait-for artifacts may be binary or non-UTF-8, so
-        read_text() could raise (before the restore runs) or corrupt content.
+        Bytes, not text: --wait-for artifacts may be binary or non-UTF-8.
+        Missing and empty outputs restore as empty files so a rejected child
+        cannot leave a new artifact that satisfies a later attempt's WAIT.
         """
         paths: list[str] = []
         if self.a.handoff_file:
@@ -1119,10 +1118,10 @@ class BgRunner:
             paths.extend(self.a.wait_for)
         snapshot: dict[str, bytes] = {}
         for path in paths:
-            if not self._nonempty(path):
-                continue
             try:
                 snapshot[path] = Path(path).read_bytes()
+            except FileNotFoundError:
+                snapshot[path] = b""
             except OSError:
                 pass
         return snapshot
@@ -1166,6 +1165,9 @@ class BgRunner:
                 return env
             env.resumed = True
             env.resumed_from = resume_sid
+            # Capture parked work before either a resumed or fresh continuation
+            # can replace it. Rejected pins must leave the original work intact.
+            parked_handoff = self._snapshot_outputs(include_wait_for=True)
             dispatch = self.dispatch_and_confirm(message, resume_sid)
             have_task = self.a.prompt is not None or bool(self.a.prompt_file)
             if (
@@ -1196,7 +1198,6 @@ class BgRunner:
                     env.duration_s = round(time.monotonic() - t0, 1)
                     return env
                 short_id, row = dispatch2.short_id, dispatch2.row
-                parked_handoff = dispatch2.previous_outputs
                 env.message = f"resume failed ({dispatch.message}); re-dispatched fresh with the answer"
             elif dispatch.terminal_status:
                 self._copy_dispatch_result(env, dispatch)
@@ -1222,7 +1223,6 @@ class BgRunner:
         # parked agent already wrote are kept (the resumed agent won't redo
         # them). The fallback path cleared its own stale outputs above.
         if resume_mode and not env.fell_back:
-            parked_handoff = self._snapshot_outputs(include_wait_for=False)
             if self._clear_stale_outputs(include_wait_for=False):
                 # The parked needs_human handoff could not be cleared: it
                 # would re-trigger the WAIT loop instantly as a false result.
@@ -1429,7 +1429,7 @@ class BgRunner:
         if env.short_id and not preserve_for_resume:
             stop = self.stop_session if env.status == "pin_mismatch" else self.teardown
             self._copy_stop_result(env, stop(env.short_id))
-        if env.status == "model_rejected":
+        if env.status in {"model_rejected", "pin_mismatch"}:
             self._restore_outputs(parked_handoff)
         elif parent_short_id and parent_short_id != short_id:
             # Confirmation alone does not prove the model was accepted. Retire

@@ -77,6 +77,8 @@ if args[:1] == ["--bg"]:
         eff = "never_confirm" if is_resume else "ok"
     if S == "resume_fallback_model_rejected":
         eff = "never_confirm" if is_resume else "model_rejected"
+    if S == "resume_fallback_pin_mismatch":
+        eff = "never_confirm" if is_resume else "incomplete"
     sid = "abc12345"
     if eff != "never_confirm":
         st = {"blocked": "blocked", "startup_dialog": "blocked", "model_rejected": "blocked", "rate_limited": "blocked", "incomplete": "done"}.get(eff, "working")
@@ -96,6 +98,8 @@ if args[:1] == ["--bg"]:
         (D / (sid + "-uuid.jsonl")).write_text("".join(json.dumps(record) + "\n" for record in records))
     if eff == "ok" and WAIT:
         pathlib.Path(WAIT).write_text("RESULT")
+    if eff != "never_confirm" and WAIT and os.environ.get("FAKE_BG_UNTRUSTED_OUTPUT"):
+        pathlib.Path(WAIT).write_text("UNTRUSTED")
     if eff == "ok" and HAND:
         pathlib.Path(HAND).write_text(json.dumps({"status": "complete"}))
     if eff == "needs_human" and HAND:
@@ -611,29 +615,50 @@ def test_resume_falls_back_to_fresh_dispatch(shim, tmp_path, monkeypatch):
     assert "resume" in calls and "bg" in calls  # tried resume, then fresh
 
 
-def test_confirmed_fallback_model_rejection_preserves_parked_outputs_and_parent(
-    shim, tmp_path, monkeypatch
+@pytest.mark.parametrize(
+    "scenario, expected_status, observed_model, observed_effort",
+    [
+        ("resume_fallback_model_rejected", "model_rejected", None, None),
+        ("resume_fallback_pin_mismatch", "pin_mismatch", "claude-other", "high"),
+        ("incomplete", "pin_mismatch", "claude-bad-1", "low"),
+    ],
+)
+@pytest.mark.parametrize("artifact_content", [b"\xff\xfePARTIAL", b"", None])
+def test_rejected_continuation_preserves_parked_outputs_and_parent(
+    shim,
+    tmp_path,
+    monkeypatch,
+    scenario,
+    expected_status,
+    observed_model,
+    observed_effort,
+    artifact_content,
 ):
     parent = _seed_parent(tmp_path)
     handoff = tmp_path / "handoff.json"
     parked = b'{"status":"needs_human","questions":["A or B?"]}\n'
     handoff.write_bytes(parked)
     artifact = tmp_path / "parked.bin"
-    artifact.write_bytes(b"\xff\xfePARTIAL")
-    monkeypatch.setenv("FAKE_BG_SCENARIO", "resume_fallback_model_rejected")
+    if artifact_content is not None:
+        artifact.write_bytes(artifact_content)
+    monkeypatch.setenv("FAKE_BG_SCENARIO", scenario)
+    monkeypatch.setenv("FAKE_BG_WAITFOR", str(artifact))
+    monkeypatch.setenv("FAKE_BG_UNTRUSTED_OUTPUT", "1")
     monkeypatch.setenv(
         "FAKE_BG_TRANSCRIPT",
         json.dumps(
             [
                 {
                     "type": "assistant",
+                    "effort": observed_effort,
                     "message": {
+                        "model": observed_model,
                         "content": [
                             {
                                 "type": "text",
                                 "text": "There's an issue with the selected model (claude-bad-1).",
                             }
-                        ]
+                        ],
                     },
                 }
             ]
@@ -654,11 +679,15 @@ def test_confirmed_fallback_model_rejection_preserves_parked_outputs_and_parent(
         )
     ).run()
 
-    assert result.status == "model_rejected"
-    assert result.rejected_model == "claude-bad-1"
-    assert result.fell_back is True
+    assert result.status == expected_status
+    if expected_status == "model_rejected":
+        assert result.rejected_model == "claude-bad-1"
+    else:
+        assert result.effective_model == observed_model
+        assert result.effective_effort == observed_effort
+    assert result.fell_back is scenario.startswith("resume_fallback")
     assert handoff.read_bytes() == parked
-    assert artifact.read_bytes() == b"\xff\xfePARTIAL"
+    assert artifact.read_bytes() == (artifact_content or b"")
     assert json.loads((tmp_path / "state.json").read_text()) == [parent]
     assert "stop abc12345" in _calls(tmp_path)
     assert "stop parent01" not in _calls(tmp_path)
