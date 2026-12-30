@@ -1,0 +1,34 @@
+tests/unit/test_quest_claude_bg_run.py
+  s_a2468c9d13cefa::t_c281d87a800460 80-81,618-625,627,634,644,653,655,682-688
+  s_a2468c9d13cefa::t_2f6a7230f6e09a 101-102,626,635,642-643,645-646,690
+  s_90f6adcabe946c::t_ed2b0b93df25f1 628-633,661
+.skills/quest/delegation/workflow.md
+  s_a2468c9d13cefa::t_710fa57675b68f 250,1400
+scripts/quest_claude_bg_run.py
+  s_a2468c9d13cefa::t_710fa57675b68f 1107,1110-1112,1123-1124
+  s_a2468c9d13cefa::t_44c8435affe9e9 1168-1170,1432
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "9dd191d2cc4ca65127211657deedabc341e5038c",
+  "prompts": {},
+  "sessions": {
+    "s_90f6adcabe946c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "01a2c84c-a747-7543-901c-bc802a2b6a49",
+        "model": "unknown"
+      },
+      "human_author": "KjellKod <kjell.hedstrom@gmail.com>"
+    },
+    "s_a2468c9d13cefa": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c84c-a747-7543-901c-bc802a2b6a49",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "KjellKod <kjell.hedstrom@gmail.com>"
+    }
+  }
+}
