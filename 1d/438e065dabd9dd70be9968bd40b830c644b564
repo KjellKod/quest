@@ -1,0 +1,29 @@
+tests/unit/test_quest_claude_bridge.py
+  s_a2468c9d13cefa::t_d29d65a9b244e9 91-92
+.ai/quest.md
+  s_a2468c9d13cefa::t_d29d65a9b244e9 89
+tests/unit/test_quest_claude_bg_run.py
+  s_a2468c9d13cefa::t_9946d8c7c55c55 78-79,614-625,641-642,656-664
+  s_a2468c9d13cefa::t_ff64419fbf8464 626-640,643-655
+  s_a2468c9d13cefa::t_868babb9984fdc 665-666
+scripts/quest_claude_bg_run.py
+  s_a2468c9d13cefa::t_24d8aa47f8bb05 333,826,1199,1434-1437
+.skills/quest/SKILL.md
+  s_a2468c9d13cefa::t_d29d65a9b244e9 281
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "1d438e065dabd9dd70be9968bd40b830c644b564",
+  "prompts": {},
+  "sessions": {
+    "s_a2468c9d13cefa": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c84c-a747-7543-901c-bc802a2b6a49",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "KjellKod <kjell.hedstrom@gmail.com>"
+    }
+  }
+}
