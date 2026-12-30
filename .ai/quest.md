@@ -40,6 +40,8 @@ The Quest Agent interprets your intent, matches brief references, and routes to 
 
 Role models and per-role `effort` come from `.ai/allowlist.json` at startup and the saved `.quest/<id>/orchestration.json` thereafter. Active Claude/Codex roles require an effort pin; Gemini roles omit it. Old saved quests without the map, or with the retired saved `codex_reasoning_effort` scalar, stop before dispatch: explicitly reconfigure saved settings or start a new quest. The allowlist scalar remains a standalone `/gpt` default only. The canonical dispatch matrix in `.skills/quest/delegation/workflow.md` selects the runtime and transport; role names do not imply a fixed model.
 
+The [model routing guide](../docs/guides/model-routing.md) covers the shipped matrix, model and effort checks, and what runners can verify. Resume uses the saved choices. Rejected pins and observed background pin mismatches block dispatch or continuation until explicitly resolved.
+
 | Role | Instructions | Purpose |
 |------|--------------|---------|
 | Quest Agent | `.skills/quest/SKILL.md` | Orchestration and gating in the active session |
@@ -84,7 +86,7 @@ Intake -> Plan -> [Dual Review + Arbiter Loop] -> [Gate] -> Implement -> Code Re
 
 Codex runtime policy for Quest:
 - Codex roles run non-interactive (`no questions`, `no needs_human`).
-- If a Codex role cannot comply, Quest retries once with explicit-assumption guidance, then falls back to the equivalent Claude role.
+- If a Codex role cannot proceed safely, it returns `blocked` with a concrete reason. Apply the dispatch workflow's Codex failure policy; changing provider, model or effort requires an explicit user choice.
 - Human Q&A is used only when the Claude path returns `needs_human`.
 
 Codex-led Quest note:
@@ -92,8 +94,10 @@ Codex-led Quest note:
 
   | Transport | Script | Mechanism | When |
   |---|---|---|---|
-  | background-agent (default via `auto`) | `scripts/quest_claude_bg_run.py` | `claude --bg` daemon-hosted session, subscription billing | preflight bg probe succeeded |
-  | bridge (explicit) | `scripts/quest_claude_bridge.py` | `claude --print`, API-metered after June 15, 2026 | explicit user/config opt-in, CI/daemonless/`ANTHROPIC_API_KEY` contexts |
+  | background-agent (default via `auto`) | `scripts/quest_claude_bg_run.py` | `claude --bg` daemon-hosted session | preflight bg probe succeeded |
+  | bridge (explicit) | `scripts/quest_claude_bridge.py` | `claude --print`, potentially API-metered | explicit user/config opt-in, including CI or daemonless contexts |
+
+  Billing depends on the credentials and account used by the CLI. See [Claude authentication](https://code.claude.com/docs/en/authentication).
 
 - `.ai/allowlist.json` `claude_role_transport` (`auto` | `background-agent` | `bridge`) is copied into `.quest/<id>/orchestration.json`; preflight records `claude_transport_resolved` there and keeps `claude_transport_downgraded: false` as a compatibility field. New `auto` runs stop for a user decision when bg fails; bridge is used only when explicitly selected/configured.
 - Claude-designated roles use the Quest Claude runner under either orchestrator, with saved model/effort and the existing role persona. Background setup must pass preflight; native tasks are not a fallback.
@@ -127,8 +131,8 @@ When only Arbiter findings are invalid, the public Claude runner retry uses `--a
 When a role invocation fails (missing/unparsable handoff), Quest uses a three-tier retry strategy:
 
 - **Tier A — Normal run:** Configured runtime/model, normal permissions, with artifact preparation.
-- **Tier B — Permission/transport retry (same runtime, same model):** Triggered only for `write_boundary` or `permission` failures. Codex: escalate from `workspace-write` to `danger-full-access` only when the user has explicitly approved that broader access or an equivalent persisted approval exists. Claude bridge: add out-of-workspace dirs via `--add-dir`. Native Claude: widen tool permissions.
-- **Tier C — Cross-runtime fallback:** Triggered when Tier B is exhausted or the failure is non-write-boundary (timeout, model failure, invocation error). Codex slots fall back to Claude; Claude bridge slots fall back to Codex.
+- **Tier B, permission retry.** For runner-invoked Claude `write_boundary` or `permission` failures, add the required artifact directory via `--add-dir` and keep the saved pins. Codex follows its own runtime failure policy.
+- **Tier C, role-specific handling.** The [dispatch workflow](../.skills/quest/delegation/workflow.md#runtime-and-entrypoint-selection-run-once-per-session) defines eligible same-runtime retries and explicit blocks. A model rejection or observed background pin mismatch is terminal for the attempt. Any model, effort, runtime, transport or billing change requires an explicit choice.
 
 `danger-full-access` is never set automatically. Escalation is explicit and exceptional.
 

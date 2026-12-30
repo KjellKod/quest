@@ -138,13 +138,13 @@ Quest uses Claude Code's Task tool and Codex native subagents for same-runtime d
 
 Each agent invocation starts fresh:
 
-**Claude agents** (planner, builder, fixer): spawned via Task tool with `subagent_type: general-purpose`. New conversation, prompt includes BOOTSTRAP.md + AGENTS.md + role instructions + artifacts. No history from the orchestrator.
+**Claude agents** (any assigned role) use the Quest Claude runner under either orchestrator. The prompt includes BOOTSTRAP.md, AGENTS.md, role instructions and artifact paths. Dispatch reads saved role pins.
 
 **Codex agents** (any assigned role): Claude-led sessions call the Quest Codex runner; Codex-led sessions use native subagents. Saved model and reasoning settings apply to each role. A model claim in prose is not runtime proof.
 
 ### Why the Bridge, Not MCP
 
-When Codex orchestrates a quest, Claude-designated roles run through `scripts/quest_claude_runner.py` instead of an MCP server. The runner selects either the preferred background-agent transport (`scripts/quest_claude_bg_run.py`, `claude --bg`, subscription billing) or the explicit bridge transport (`scripts/quest_claude_bridge.py`, `claude --print`, API-metered) from config and preflight.
+Config and preflight select the preferred background-agent transport (`claude --bg`) or the explicit bridge transport (`claude --print`). Billing depends on credentials and account policy. The bridge can be API-metered. See [Claude transport setup](quest_setup.md#codex-led-claude-transports).
 
 Quest roles have different permissions and artifact paths. The Claude bridge provides **per-invocation control**:
 

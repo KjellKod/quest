@@ -220,10 +220,10 @@ result = build_default_models({"planner": "gpt-5.5", "builder": "claude"})
 assert result["planner"] == "gpt-5.5", result
 assert result["builder"] == "claude", result
 assert result["plan-reviewer-a"] == "claude-opus-5-6", result
-assert result["plan-reviewer-b"] == "gpt-6.2-sol", result
+assert result["plan-reviewer-b"] == "gpt-6.3-astra", result
 assert result["arbiter"] == "claude-opus-5-6", result
 assert result["code-reviewer-a"] == "claude-opus-5-6", result
-assert result["code-reviewer-b"] == "gpt-6.2-sol", result
+assert result["code-reviewer-b"] == "gpt-6.3-astra", result
 assert result["fixer"] == "gpt-6.2-sol", result
 PY
 }
@@ -236,13 +236,13 @@ from pathlib import Path
 from quest_runtime.orchestration import CODEX_NATIVE_FALLBACK_MODEL, DEFAULT_MODELS
 
 expected = {
-    "planner": "gpt-6.2-sol",
+    "planner": "gpt-6.3-astra",
     "plan-reviewer-a": "claude-opus-5-6",
-    "plan-reviewer-b": "gpt-6.2-sol",
+    "plan-reviewer-b": "gpt-6.3-astra",
     "arbiter": "claude-opus-5-6",
     "builder": "gpt-6.2-sol",
     "code-reviewer-a": "claude-opus-5-6",
-    "code-reviewer-b": "gpt-6.2-sol",
+    "code-reviewer-b": "gpt-6.3-astra",
     "review-arbiter": "claude-opus-5-6",
     "fixer": "gpt-6.2-sol",
 }

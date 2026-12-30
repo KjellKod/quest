@@ -272,10 +272,19 @@ Quest IDs use `<slug>_YYYY-MM-DD__HHMM` by default. Set `"quest_id_format": "dat
 
 The `.ai/allowlist.json` `models.<role>` values are repository defaults used at
 Quest startup. The chooser expands them to all nine roles, validates the active
-model families against preflight, and allows per-quest overrides. It then saves
-the selected role map and Claude transport metadata in
-`.quest/<id>/orchestration.json`. Every role dispatch reads that saved per-quest
-file; it does not reread the allowlist as live configuration.
+model families against preflight, and allows per-quest model and effort overrides.
+It checks known incompatible pairs and the native Codex catalog when available.
+It saves the selected models, effort pins, Codex auth and Claude transport in
+`.quest/<id>/orchestration.json`. Existing quests continue with their saved
+choices. See [model routing](model-routing.md) for shipped defaults and evidence.
+
+For `api-key` users, the published standard short-context API rates for Astra
+are $8 input and $40 output per million tokens, four times Sol's $2 and $10.
+This compares token rates only. To use Sol's rates for the planner and Codex
+reviews, explicitly override `planner`, `plan-reviewer-b`, and
+`code-reviewer-b` to `gpt-6.2-sol`. Rates checked December 30, 2026.
+[Astra API rates](https://developers.openai.com/api/docs/models/gpt-6.3-astra)
+[Sol API rates](https://developers.openai.com/api/docs/models/gpt-6.2-sol)
 
 
 ### 2. Gitignore
@@ -333,8 +342,12 @@ When Codex orchestrates a quest, Claude-designated roles run through `scripts/qu
 
 | Transport | Mechanism | Billing | When |
 |---|---|---|---|
-| **background-agent** (preferred) | `scripts/quest_claude_bg_run.py` → `claude --bg` daemon-hosted session | **subscription pool** | default on dev machines once the one-time setup below is done |
-| **bridge** (explicit) | `scripts/quest_claude_bridge.py` → `claude --print` | **API-metered after June 15, 2026** | daemonless contexts (CI, containers), `ANTHROPIC_API_KEY` billing, or an explicit user/config opt-in |
+| **background-agent** (preferred) | `scripts/quest_claude_bg_run.py` → `claude --bg` daemon-hosted session | Subscription use with subscription login | default on dev machines once the one-time setup below is done |
+| **bridge** (explicit) | `scripts/quest_claude_bridge.py` → `claude --print` | Can be API-metered, depending on credentials | explicit user/config opt-in, including daemonless contexts such as CI and containers |
+
+Billing depends on authentication and account policy. In print mode, an
+available environment API key takes precedence. [Claude authentication](https://code.claude.com/docs/en/authentication)
+[Claude headless mode](https://code.claude.com/docs/en/headless)
 
 ### One-time machine setup for the background-agent transport
 
@@ -342,7 +355,7 @@ When Codex orchestrates a quest, Claude-designated roles run through `scripts/qu
 2. Accept bypass mode once interactively: run `claude --dangerously-skip-permissions`, accept the disclaimer, exit. Background sessions refuse `bypassPermissions` until this has been done once per machine.
 3. Claude CLI ≥ 2.1.143 (`claude --version`); sanity check: `claude agents --json` must print a JSON array.
 
-With `auto` (the default), preflight probes the background-agent transport first. If it fails, Quest stops and asks you to fix bg, explicitly use the API-metered bridge for this run, continue single-model, or cancel. Forcing `"background-agent"` also blocks with remediation when unavailable; forcing `"bridge"` is the deliberate API-billing path.
+With `auto` (the default), preflight probes the background-agent transport first. If it fails, Quest stops and asks you to fix bg, explicitly opt in to the bridge, continue single-model, or cancel. Forcing `"background-agent"` also blocks with remediation when unavailable. Selecting `"bridge"` opts in to that transport.
 
 If the warning says `bypassPermissions` is not accepted, run:
 
@@ -352,7 +365,7 @@ claude --dangerously-skip-permissions
 
 Accept the prompt, exit Claude, return to Quest, and rerun preflight.
 
-Quest sends the initial background prompt on stdin, not as a trailing argv argument. This became required starting with Claude Code 2.1.191, where positional prompt delivery registers a session but parks it at `idle — send a prompt to start`. If Quest still reports `bg_initial_prompt_not_consumed`, treat that as a bg prompt-delivery regression and use `"bridge"` only if you explicitly accept API-metered bridge billing.
+Quest sends the initial background prompt on stdin. Starting with Claude Code 2.1.191, positional prompt delivery can register a session that stays idle. If Quest reports `bg_initial_prompt_not_consumed`, treat that as a background prompt-delivery regression. To use the bridge, explicitly select it and check whether your credentials make it API-metered.
 
 `models.<role> = "claude"` is a sentinel for the Claude CLI/account default model. Quest passes the sentinel into its own runner, but the runner omits the CLI `--model` flag. If Claude rejects a concrete model, Quest reports `model_rejected` instead of downgrading or guessing. Because the sentinel does not identify the account-default model, rejection results omit `rejected_model` for it.
 
@@ -390,11 +403,25 @@ and generic-error classifications. The bridge process itself exits `1` for a
 timeout and for a missing CLI; `124` and `127` appear only as the `exit_code`
 field of the out-of-band `--json-wrap` payload.
 
+When the Claude CLI exits nonzero with an explicit rejection of the requested
+effort option, the bridge exits `3`. The Quest runtime reports
+`status=effort_rejected` and `result_kind=invocation_error` with the requested
+effort and original CLI diagnostic. The rejection takes precedence over a
+handoff with missing artifacts, and Quest skips permission retry and text
+fallback. A completed handoff with all declared artifacts and an outer runtime
+timeout keep their existing precedence.
+
 Quest invokes the bridge in text mode and does not pass `--json-wrap`.
 `--json-wrap` remains an out-of-band interface for direct/external bridge
 callers; its envelope is not part of the Quest runtime protocol.
 
 Claude role dispatch reads saved `models.<role>` and `effort.<role>` from `orchestration.json`. Native agent Markdown supplies instructions and tools only, not effort. Reviewer A/B keep separate saved settings while sharing their instruction file. Missing effort pins block with guidance to start a new quest or explicitly reconfigure the saved quest; there is no silent legacy fallback.
+
+Role results record the requested model and effort separately from effective
+values. Background-agent effective values come from qualifying assistant
+records in the current dispatch. Missing or ambiguous evidence is `null`.
+An observed mismatch stops the role even with a complete handoff. Bridge
+effective values are `null`. See [pins and dispatch](model-routing.md#pins-and-dispatch).
 
 Background dispatch requires a Claude CLI with `claude stop <id>` support (validated on 2.1.286). Cleanup stops the supervisor-owned session and verifies its removal from `claude agents --json`; killing a worker PID alone can leave a respawning session. Upgrade the CLI if stop is unavailable.
 

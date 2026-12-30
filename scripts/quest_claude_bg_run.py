@@ -67,8 +67,9 @@ import sys
 import time
 import uuid
 from dataclasses import asdict, dataclass, field
+from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 
 # ---- exit codes (distinct so a shell/orchestrator can route without parsing) -
 EXIT_OK = 0
@@ -81,6 +82,7 @@ EXIT_RATE_LIMITED = 7  # account session/rate limit; retry after reset
 EXIT_STARTUP_DIALOG = 8  # trust/bypass dialog before the prompt was consumed
 EXIT_MODEL_REJECTED = 9  # CLI rejected the selected model
 EXIT_NEEDS_HUMAN = 10  # actionable, not a failure: agent asked for a decision
+EXIT_PIN_MISMATCH = 11
 EXIT_INTERRUPTED = 130  # Ctrl-C: session torn down before exit
 
 _SHORTID_RE = re.compile(r"backgrounded\s*·\s*([0-9a-fA-F]+)")
@@ -109,6 +111,12 @@ _MODEL_REJECTED_RE = re.compile(
     r"|(?:invalid|unknown|unsupported)\s+selected\s+model)"
     r"(?:\s*(?:\(|:)\s*([A-Za-z0-9._:/-]+))?",
     re.IGNORECASE,
+)
+_EFFORT_REJECTED_RE = re.compile(
+    r"^error: (?:option ['\"]--effort(?: <[^>\r\n]+>)?['\"] argument [^\r\n]+? is invalid\b"
+    r"|unknown option ['\"]--effort['\"]"
+    r"|invalid value for --effort(?=[:= \t\r\n]|$))[^\r\n]*",
+    re.IGNORECASE | re.MULTILINE,
 )
 _STARTUP_DIALOG_RE = re.compile(
     r"(?:send a prompt to start|trust this folder|do you trust|accept.*(?:trust|bypass)|"
@@ -145,6 +153,22 @@ def distill(text: str, max_lines: int = 12) -> str:
     lines = [ln.strip() for ln in strip_ansi(text).splitlines()]
     lines = [ln for ln in lines if ln]
     return "\n".join(lines[-max_lines:])
+
+
+def _model_id(model: str) -> str:
+    """Normalize client-decorated IDs for comparison only."""
+    unqualified = model.strip().lower().rsplit("/", 1)[-1]
+    return re.sub(r"\s*\[[^\[\]]+\]$", "", unqualified)
+
+
+def _is_at_or_after(timestamp: object, start: datetime) -> bool:
+    if not isinstance(timestamp, str):
+        return False
+    try:
+        recorded = datetime.fromisoformat(timestamp.replace("Z", "+00:00"))
+    except ValueError:
+        return False
+    return recorded.tzinfo is not None and recorded >= start
 
 
 def pty_capture(
@@ -263,12 +287,17 @@ class Envelope:
     teardown_survivor_id: str | None = None
     teardown_survivor_name: str | None = None
     teardown_survivor_session_id: str | None = None
+    requested_model: str | None = None
+    requested_effort: str | None = None
+    effective_model: str | None = None
+    effective_effort: str | None = None
 
     def exit_code(self) -> int:
         return {
             "ok": EXIT_OK,
             "precondition_failed": EXIT_PRECONDITION,
             "dispatch_failed": EXIT_DISPATCH_FAILED,
+            "effort_rejected": EXIT_DISPATCH_FAILED,
             "blocked": EXIT_BLOCKED,
             "rate_limited": EXIT_RATE_LIMITED,
             "startup_dialog": EXIT_STARTUP_DIALOG,
@@ -277,6 +306,7 @@ class Envelope:
             "session_failed": EXIT_SESSION_FAILED,
             "incomplete": EXIT_SESSION_FAILED,
             "needs_human": EXIT_NEEDS_HUMAN,
+            "pin_mismatch": EXIT_PIN_MISMATCH,
             "interrupted": EXIT_INTERRUPTED,
         }.get(self.status, EXIT_SESSION_FAILED)
 
@@ -371,6 +401,15 @@ class BgRunner:
         # may kill unconditionally — an unconfirmed same-name row may belong
         # to a concurrent orchestrator.
         self.confirmed_short_id: str | None = None
+        self.dispatch_started_at: datetime | None = None
+
+    def _pin_env(self) -> dict[str, str]:
+        pins: dict[str, str] = {}
+        if self.a.model and self.a.model != "claude":
+            pins["CLAUDE_CODE_DISABLE_MODEL_ACCESS_FALLBACK"] = "1"
+        if self.a.effort:
+            pins["CLAUDE_CODE_EFFORT_LEVEL"] = self.a.effort
+        return pins
 
     # -- thin claude subcommand wrappers (all clean, structured) --------------
     def _claude(self, *sub: str, timeout: float = 30.0) -> subprocess.CompletedProcess:
@@ -473,6 +512,93 @@ class BgRunner:
         )
         return matches[0] if matches else None
 
+    def _assistant_messages(self, session_id: str | None) -> Iterator[dict]:
+        transcript = self._transcript_path(session_id)
+        if transcript is None:
+            return
+        try:
+            with transcript.open(encoding="utf-8", errors="replace") as source:
+                for line in source:
+                    try:
+                        record = json.loads(line)
+                    except json.JSONDecodeError:
+                        continue
+                    if (
+                        isinstance(record, dict)
+                        and record.get("type") == "assistant"
+                        and isinstance(record.get("message"), dict)
+                    ):
+                        yield record
+        except OSError:
+            return
+
+    def _attribute_pins(self, env: Envelope) -> None:
+        start = self.dispatch_started_at
+        if start is None:
+            return
+        models: set[str] = set()
+        efforts: set[str | None] = set()
+        mismatched_models: set[str] = set()
+        mismatched_efforts: set[str] = set()
+        requested = _model_id(self.a.model)
+        for record in self._assistant_messages(env.session_id):
+            if record.get("isSidechain") is True or not _is_at_or_after(
+                record.get("timestamp"), start
+            ):
+                continue
+            model = record["message"].get("model")
+            if (
+                not isinstance(model, str)
+                or not model.strip()
+                or model == "<synthetic>"
+            ):
+                continue
+            models.add(model)
+            observed = _model_id(model)
+            if requested.startswith("claude-") and observed != requested:
+                # Claude can record a dated form of the same concrete ID.
+                if (
+                    re.sub(r"-\d{8}$", "", observed) != requested
+                    and re.sub(r"-\d{8}$", "", requested) != observed
+                ):
+                    mismatched_models.add(model)
+            effort = record.get("effort")
+            if (
+                not isinstance(effort, str)
+                or not effort
+                or ("perTurnEffort" in record and record["perTurnEffort"] != effort)
+            ):
+                efforts.add(None)
+            else:
+                efforts.add(effort)
+                if self.a.effort and effort != self.a.effort:
+                    mismatched_efforts.add(effort)
+
+        if len(models) == 1:
+            env.effective_model = models.pop()
+        if len(efforts) == 1:
+            env.effective_effort = efforts.pop()
+        if env.status in {"rate_limited", "model_rejected", "interrupted"}:
+            return
+        mismatches = []
+        if mismatched_models:
+            mismatches.append(
+                f"model requested {env.requested_model!r}, observed {sorted(mismatched_models)!r}"
+            )
+        if mismatched_efforts:
+            mismatches.append(
+                f"effort requested {env.requested_effort!r}, observed {sorted(mismatched_efforts)!r}"
+            )
+        if mismatches:
+            original = env.message
+            env.status = "pin_mismatch"
+            env.message = (
+                f"Claude recorded a pin mismatch ({', '.join(mismatches)}). "
+                "Check the saved pins and Claude model and effort settings."
+            )
+            if original:
+                env.message += f" Background status: {original}"
+
     def logs_tail(self, session_id: str | None, max_texts: int = 4) -> str:
         """Tail of the session transcript (~/.claude/projects/*/<sid>.jsonl).
 
@@ -483,23 +609,11 @@ class BgRunner:
         the FINAL assistant message, and scanning earlier messages invites
         false positives from agent prose that merely discusses limits/models.
         """
-        transcript = self._transcript_path(session_id)
-        if transcript is None:
-            return ""
         texts: list[str] = []
-        try:
-            for line in transcript.read_text(encoding="utf-8").splitlines():
-                try:
-                    obj = json.loads(line)
-                except json.JSONDecodeError:
-                    continue
-                if obj.get("type") != "assistant":
-                    continue
-                for block in obj.get("message", {}).get("content", []) or []:
-                    if isinstance(block, dict) and block.get("type") == "text":
-                        texts.append(block.get("text", ""))
-        except OSError:
-            return ""
+        for record in self._assistant_messages(session_id):
+            for block in record["message"].get("content", []) or []:
+                if isinstance(block, dict) and block.get("type") == "text":
+                    texts.append(block.get("text", ""))
         return distill("\n".join(texts[-max_texts:]))
 
     def stop_session(self, short_id: str | None) -> StopResult:
@@ -732,8 +846,14 @@ class BgRunner:
         if self.a.append_system_prompt:
             argv += ["--append-system-prompt", self.a.append_system_prompt]
         argv += ["--permission-mode", self.a.permission_mode]
+        settings: dict[str, dict[str, str]] = {}
         if self.a.bg_isolation == "none":
-            argv += ["--settings", json.dumps({"worktree": {"bgIsolation": "none"}})]
+            settings["worktree"] = {"bgIsolation": "none"}
+        pins = self._pin_env()
+        if pins:
+            settings["env"] = pins
+        if settings:
+            argv += ["--settings", json.dumps(settings)]
         for d in self.a.add_dir or []:
             argv += ["--add-dir", d]
         return argv
@@ -802,8 +922,10 @@ class BgRunner:
             )
         argv = self.dispatch_argv(resume_sid)
         try:
+            self.dispatch_started_at = datetime.now(timezone.utc)
             cp = subprocess.run(
                 argv,
+                env={**os.environ, **self._pin_env()},
                 input=message,
                 text=True,
                 capture_output=True,
@@ -820,6 +942,20 @@ class BgRunner:
             )
 
         out = cp.stdout + cp.stderr
+        if cp.returncode != 0 and self.a.effort:
+            rejected_effort = _EFFORT_REJECTED_RE.search(
+                strip_ansi(f"{cp.stderr}\n{cp.stdout}")
+            )
+            if rejected_effort:
+                return DispatchResult(
+                    terminal_status="effort_rejected",
+                    message=(
+                        f"Claude CLI rejected the requested effort {self.a.effort!r}. "
+                        f"{rejected_effort.group(0)}"
+                    ),
+                    short_id=None,
+                    row=None,
+                )
         if _BYPASS_REFUSAL_RE.search(out):
             return DispatchResult(
                 terminal_status="precondition_failed",
@@ -968,11 +1104,12 @@ class BgRunner:
         return failed
 
     def _snapshot_outputs(self, *, include_wait_for: bool) -> dict[str, bytes]:
-        """Capture non-empty parked outputs (handoff + optionally --wait-for) so
+        """Capture parked outputs (handoff + optionally --wait-for) so
         the stale-guard clear can be reversed if a re-dispatch is not confirmed.
 
-        Bytes, not text: --wait-for artifacts may be binary or non-UTF-8, so
-        read_text() could raise (before the restore runs) or corrupt content.
+        Bytes, not text: --wait-for artifacts may be binary or non-UTF-8.
+        Missing and empty outputs restore as empty files so a rejected child
+        cannot leave a new artifact that satisfies a later attempt's WAIT.
         """
         paths: list[str] = []
         if self.a.handoff_file:
@@ -981,10 +1118,10 @@ class BgRunner:
             paths.extend(self.a.wait_for)
         snapshot: dict[str, bytes] = {}
         for path in paths:
-            if not self._nonempty(path):
-                continue
             try:
                 snapshot[path] = Path(path).read_bytes()
+            except FileNotFoundError:
+                snapshot[path] = b""
             except OSError:
                 pass
         return snapshot
@@ -999,8 +1136,15 @@ class BgRunner:
     # -- the lifecycle --------------------------------------------------------
     def run(self) -> Envelope:
         t0 = time.monotonic()
-        env = Envelope(status="", name=self.a.name, wait_for=list(self.a.wait_for))
+        env = Envelope(
+            status="",
+            name=self.a.name,
+            wait_for=list(self.a.wait_for),
+            requested_model=self.a.model or None,
+            requested_effort=self.a.effort or None,
+        )
         resume_mode = bool(self.a.resume)
+        parked_handoff: dict[str, bytes] = {}
 
         try:
             message = self.build_answer() if resume_mode else self.build_prompt()
@@ -1021,9 +1165,18 @@ class BgRunner:
                 return env
             env.resumed = True
             env.resumed_from = resume_sid
+            # Capture parked work before either a resumed or fresh continuation
+            # can replace it. Rejected pins must leave the original work intact.
+            parked_handoff = self._snapshot_outputs(include_wait_for=True)
             dispatch = self.dispatch_and_confirm(message, resume_sid)
             have_task = self.a.prompt is not None or bool(self.a.prompt_file)
-            if dispatch.terminal_status and self.a.fallback and have_task:
+            if (
+                dispatch.terminal_status
+                and dispatch.terminal_status
+                not in {"pin_mismatch", "model_rejected", "effort_rejected"}
+                and self.a.fallback
+                and have_task
+            ):
                 try:
                     fb = self._fallback_prompt(message)
                 except (ValueError, OSError) as exc:
@@ -1084,11 +1237,6 @@ class BgRunner:
                 if env.short_id:
                     self._copy_stop_result(env, self.teardown(env.short_id))
                 return env
-
-        # The conversation has moved on (resumed into a new agent, or re-dispatched
-        # fresh); retire the parked parent so it is not orphaned. Respects --keep.
-        if parent_short_id and parent_short_id != short_id:
-            self._copy_stop_result(env, self.teardown(parent_short_id))
 
         # WAIT
         deadline = time.monotonic() + self.a.timeout
@@ -1255,6 +1403,7 @@ class BgRunner:
             env.message = "interrupted by user; tearing the session down"
 
         # COLLECT
+        self._attribute_pins(env)
         env.artifacts_found = [p for p in self.a.wait_for if self._nonempty(p)]
         env.missing = [p for p in self.a.wait_for if not self._nonempty(p)]
         if env.status != "ok":
@@ -1278,7 +1427,14 @@ class BgRunner:
             env.status == "needs_human" and not self.a.teardown_on_needs_human
         )
         if env.short_id and not preserve_for_resume:
-            self._copy_stop_result(env, self.teardown(env.short_id))
+            stop = self.stop_session if env.status == "pin_mismatch" else self.teardown
+            self._copy_stop_result(env, stop(env.short_id))
+        if env.status in {"model_rejected", "pin_mismatch"}:
+            self._restore_outputs(parked_handoff)
+        elif parent_short_id and parent_short_id != short_id:
+            # Confirmation alone does not prove the model was accepted. Retire
+            # the parked parent only after the continuation's outcome is known.
+            self._copy_stop_result(env, self.teardown(parent_short_id))
         env.duration_s = round(time.monotonic() - t0, 1)
         if not env.message and env.status == "ok":
             env.message = "completed; declared artifacts present"

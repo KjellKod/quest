@@ -105,6 +105,10 @@ def snapshot_tree(root: Path) -> dict[str, bytes | str | None]:
         {"effort": "medium"},
         {"effort": {}},
         valid_allowlist("unsupported"),
+        {
+            **valid_allowlist("xhigh"),
+            "models": {**valid_allowlist()["models"], "builder": "claude-opus-4-6"},
+        },
         {**valid_allowlist(), "models": []},
     ],
 )

@@ -36,13 +36,13 @@ CANONICAL_ROLES: tuple[str, ...] = (
 
 # BEGIN GENERATED MODEL DEFAULTS (edit .ai/allowlist.json, then run scripts/quest_sync_model_defaults.py)
 DEFAULT_MODELS: dict[str, str] = {
-    "planner": "gpt-6.2-sol",
+    "planner": "gpt-6.3-astra",
     "plan-reviewer-a": "claude-opus-5-6",
-    "plan-reviewer-b": "gpt-6.2-sol",
+    "plan-reviewer-b": "gpt-6.3-astra",
     "arbiter": "claude-opus-5-6",
     "builder": "gpt-6.2-sol",
     "code-reviewer-a": "claude-opus-5-6",
-    "code-reviewer-b": "gpt-6.2-sol",
+    "code-reviewer-b": "gpt-6.3-astra",
     "review-arbiter": "claude-opus-5-6",
     "fixer": "gpt-6.2-sol",
 }
@@ -508,9 +508,17 @@ def effort_for_role(saved: dict[str, object], role: str) -> str | None:
         if runtime == "claude"
         else ("low", "medium", "high", "xhigh", "max", "ultra")
     )
+    # Keep the local rules limited to known exceptions. Other models use
+    # the runtime's effort vocabulary and any checks the host provides.
+    unqualified = model.lower().rsplit("/", 1)[-1]
+    if unqualified in ("claude-opus-4-6", "claude-sonnet-4-6"):
+        levels = ("low", "medium", "high", "max")
+    elif unqualified in ("gpt-6-luna", "gpt-5.6-luna"):
+        levels = ("low", "medium", "high", "xhigh", "max")
     if not isinstance(level, str) or level not in levels:
         raise ValueError(
-            f"Invalid or missing effort.{role} for {runtime}; expected {'|'.join(levels)}. {recovery}"
+            f"Invalid or missing effort.{role} for {runtime}: {model!r} with {level!r}; "
+            f"expected {'|'.join(levels)}. {recovery}"
         )
     return level
 

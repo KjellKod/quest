@@ -131,6 +131,8 @@ def parse_args() -> argparse.Namespace:
 def main() -> int:
     args = parse_args()
     transport = resolve_claude_transport(args.transport)
+    requested_model: str | None = None
+    requested_effort: str | None = None
     # Kept in the JSON envelope for compatibility with existing consumers.
     # New auto runs never downgrade; bridge is explicit.
     transport_downgraded = False
@@ -163,6 +165,7 @@ def main() -> int:
             raise ValueError(
                 f"Missing saved model for {args.agent} in orchestration.json."
             )
+        requested_model, requested_effort = model, effort
         if runtime_for_model(model) != "claude":
             raise ValueError(f"Saved model for {args.agent} does not select Claude.")
         if args.model is not None and args.model != model:
@@ -196,6 +199,10 @@ def main() -> int:
             "source": None,
             "transport": transport,
             "transport_downgraded": transport_downgraded,
+            "requested_model": requested_model,
+            "requested_effort": requested_effort,
+            "effective_model": None,
+            "effective_effort": None,
             "stderr": str(exc),
             "stdout": "",
         }
@@ -244,6 +251,10 @@ def main() -> int:
         "source": result.source,
         "transport": transport,
         "transport_downgraded": transport_downgraded,
+        "requested_model": requested_model,
+        "requested_effort": requested_effort,
+        "effective_model": result.effective_model,
+        "effective_effort": result.effective_effort,
         "stderr": result.stderr.strip(),
         "stdout": result.stdout.strip(),
     }

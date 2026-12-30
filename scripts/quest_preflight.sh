@@ -531,7 +531,7 @@ raise SystemExit(0 if isinstance(data, list) else 1)
     elif [ "$probe_result_kind" = "bg_initial_prompt_not_consumed" ]; then
       warning_lines="${warning_lines}    \"  Claude background session registered but did not consume the initial prompt (Claude CLI reported: send a prompt to start).\",\n"
       warning_lines="${warning_lines}    \"  Quest sends bg prompts on stdin (required since Claude Code 2.1.191); this indicates a remaining bg prompt-delivery regression.\",\n"
-      warning_lines="${warning_lines}    \"  Use claude_role_transport=bridge only if you explicitly accept API-metered bridge billing for this run.\",\n"
+      warning_lines="${warning_lines}    \"  Use claude_role_transport=bridge only if you explicitly accept possible API-metered billing with your Claude credentials.\",\n"
     elif [ "$probe_result_kind" = "hook_startup_failed" ]; then
       warning_lines="${warning_lines}    \"  Claude startup hook failed. Check .claude/hooks permissions, especially executable bits, then rerun Quest.\",\n"
     elif [ "$probe_result_kind" = "invocation_error" ]; then
@@ -545,7 +545,7 @@ raise SystemExit(0 if isinstance(data, list) else 1)
       # API-metered billing for something that clears on its own.
       warning_lines="${warning_lines}    \"  (Switching to the API-metered bridge is NOT needed for a rate limit; it clears at the reset time.)\""
     else
-      warning_lines="${warning_lines}    \"  To use the API-metered bridge instead, make it explicit: set claude_role_transport to bridge for this run.\",\n"
+      warning_lines="${warning_lines}    \"  To use the bridge, make it explicit: set claude_role_transport to bridge for this run. Billing can be API-metered depending on your Claude credentials.\",\n"
       warning_lines="${warning_lines}    \"  See docs/guides/quest_setup.md for the one-time machine setup.\""
     fi
   fi

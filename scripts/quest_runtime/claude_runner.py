@@ -2,10 +2,10 @@
 
 Codex-led Claude roles run through one of two transports, both invoked as
 subprocesses speaking the same file contract (poll handoff.json + artifacts):
-  * background-agent (default via "auto"): scripts/quest_claude_bg_run.py —
-    `claude --bg` sessions billed to the subscription pool.
-  * bridge (explicit API path): scripts/quest_claude_bridge.py —
-    `claude --print`, works without the background-agent daemon.
+  * background-agent (default via "auto"): scripts/quest_claude_bg_run.py,
+    using `claude --bg` with the local Claude credentials.
+  * bridge (explicit opt-in): scripts/quest_claude_bridge.py, using
+    `claude --print` without the background-agent daemon.
 """
 
 from __future__ import annotations
@@ -59,6 +59,10 @@ class RunResult:
     teardown_survivor_session_id: str | None = None
     reset_at: str | None = None
     rejected_model: str | None = None
+    requested_model: str | None = None
+    requested_effort: str | None = None
+    effective_model: str | None = None
+    effective_effort: str | None = None
 
 
 # Canonical message for reporting an actual violation (a Codex-led session
@@ -103,12 +107,14 @@ _BG_EXIT_RESULT_KINDS: dict[int, str] = {
     7: "rate_limited",
     8: "startup_dialog",
     9: "model_rejected",
+    11: "pin_mismatch",
 }
 
 _BG_STATUS_RESULT_KINDS: dict[str, str] = {
     "rate_limited": "rate_limited",
     "startup_dialog": "startup_dialog",
     "model_rejected": "model_rejected",
+    "pin_mismatch": "pin_mismatch",
 }
 
 
@@ -480,6 +486,10 @@ def _run_result_fields_from_bg(stdout: str) -> dict:
             if isinstance(envelope.get("rejected_model"), str)
             else None
         ),
+        **{
+            key: envelope[key] if isinstance(envelope.get(key), str) else None
+            for key in ("effective_model", "effective_effort")
+        },
     }
 
 
@@ -630,6 +640,7 @@ def classify_failure_kind(
         "rate_limited",
         "startup_dialog",
         "model_rejected",
+        "pin_mismatch",
     }:
         return "invocation"
 
@@ -721,6 +732,7 @@ def run_claude_role(
     persona: str | None = None,
     append_system_prompt: str | None = None,
 ) -> RunResult:
+    requested = {"requested_model": model, "requested_effort": effort}
     if transport not in {"bridge", "background-agent"}:
         raise ValueError(
             f"transport must be 'bridge' or 'background-agent' (got {transport!r})"
@@ -735,6 +747,7 @@ def run_claude_role(
             source=None,
             stdout="",
             stderr="resume must be a non-empty session id/short id/name when provided",
+            **requested,
         )
     workspace_root = Path(cwd).resolve()
     resolved_quest_dir = resolve_path(cwd, quest_dir)
@@ -765,6 +778,7 @@ def run_claude_role(
                 source=None,
                 stdout="",
                 stderr=str(exc),
+                **requested,
             )
         except OSError as exc:
             failure_kind = (
@@ -822,6 +836,7 @@ def run_claude_role(
                 source=None,
                 stdout="",
                 stderr=str(exc),
+                **requested,
             )
     default_add_dirs = [
         resolve_path(cwd, "."),
@@ -879,14 +894,26 @@ def run_claude_role(
             source=None,
             stdout="",
             stderr=str(exc),
+            **requested,
         )
-    process = subprocess.Popen(
-        cmd,
-        cwd=str(cwd),
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-    )
+    try:
+        process = subprocess.Popen(
+            cmd,
+            cwd=str(cwd),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+    except OSError as exc:
+        return RunResult(
+            exit_code=1,
+            handoff_state="missing",
+            result_kind="invocation_error",
+            source=None,
+            stdout="",
+            stderr=str(exc),
+            **requested,
+        )
 
     deadline = time.monotonic() + timeout + 5.0
     handoff_state = "missing"
@@ -979,6 +1006,7 @@ def run_claude_role(
                     source="handoff_json",
                     stdout=stdout,
                     stderr=stderr,
+                    **requested,
                 )
             if process.poll() is not None:
                 stdout, stderr = process.communicate()
@@ -1020,10 +1048,12 @@ def run_claude_role(
         if detail:
             stderr = f"{stderr}\n{detail}".strip()
 
-    bg_fields = (
+    transport_fields = (
         _run_result_fields_from_bg(stdout) if transport == "background-agent" else {}
     )
-    bg_status_kind = _BG_STATUS_RESULT_KINDS.get(str(bg_fields.get("status") or ""))
+    bg_status_kind = _BG_STATUS_RESULT_KINDS.get(
+        str(transport_fields.get("status") or "")
+    )
     # A found handoff only wins when the bg child actually succeeded (exit 0)
     # or intentionally parked (exit 10, needs_human). Any other terminal bg
     # failure — rate_limited/model_rejected/startup_dialog, but equally
@@ -1035,10 +1065,12 @@ def run_claude_role(
         0,
         10,
     )
+    bg_failed = bg_failed or bg_status_kind == "pin_mismatch"
     if bg_failed:
         handoff_result = False
+    bridge_effort_rejected = transport == "bridge" and process.returncode == 3
     bridge_model_rejected = transport == "bridge" and process.returncode == 9
-    if bridge_model_rejected and not artifacts_complete:
+    if (bridge_effort_rejected or bridge_model_rejected) and not artifacts_complete:
         # A failure-side rejection outranks a found handoff whose declared
         # primary artifact is absent, including a stale terminal handoff.
         handoff_result = False
@@ -1056,11 +1088,19 @@ def run_claude_role(
         result_kind = "handoff_json"
     elif timed_out:
         result_kind = "timeout"
+    elif bridge_effort_rejected:
+        result_kind = "invocation_error"
+        transport_fields["status"] = "effort_rejected"
+        stderr = (
+            f"Claude CLI rejected the requested effort {effort!r}.\n{stderr}".strip()
+        )
     elif bridge_model_rejected:
         # Exit 9 is the bridge's explicit model-rejection contract. It wins
         # over failure-side handoff/artifact/invocation classification, but
         # never over a completed handoff or an outer runtime timeout.
         result_kind = "model_rejected"
+        transport_fields["status"] = "model_rejected"
+        transport_fields["rejected_model"] = normalize_claude_cli_model(model)
     elif bg_status_kind or bg_exit_kind:
         result_kind = bg_status_kind or bg_exit_kind
     elif handoff_state == "found" and not artifacts_complete:
@@ -1077,14 +1117,6 @@ def run_claude_role(
         )
     source = "handoff_json" if handoff_result else None
     exit_code = 0 if handoff_result else process.returncode or 1
-    bridge_fields = (
-        {
-            "status": "model_rejected",
-            "rejected_model": normalize_claude_cli_model(model),
-        }
-        if result_kind == "model_rejected" and transport == "bridge"
-        else {}
-    )
     result = RunResult(
         exit_code=exit_code,
         handoff_state=handoff_state,
@@ -1092,8 +1124,8 @@ def run_claude_role(
         source=source,
         stdout=stdout,
         stderr=stderr,
-        **bg_fields,
-        **bridge_fields,
+        **requested,
+        **transport_fields,
     )
 
     if (
@@ -1157,7 +1189,8 @@ def run_claude_role(
         and text_handoff is not None
         and result.source is None
         and not bg_failed
-        and result.result_kind != "model_rejected"
+        and not bridge_effort_rejected
+        and result.result_kind not in {"model_rejected", "pin_mismatch"}
     ):
         append_context_health_log(
             resolved_quest_dir,
@@ -1176,6 +1209,7 @@ def run_claude_role(
             source="text_fallback",
             stdout=stdout,
             stderr=stderr,
+            **requested,
         )
 
     if result.source == "handoff_json":

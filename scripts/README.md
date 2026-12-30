@@ -11,14 +11,14 @@ Build and utility scripts for the Quest repository.
 | `quest_runtime/review_intelligence.py` | Canonical review-finding schema validation, dedupe/merge helpers, decision backlog policy, deferred JSONL append, and planner backlog scan matching. |
 | `quest_runtime/pr_review_cycle.py` | PR-cycle helpers for canonical intake normalization, actionable batch construction, validation-step selection, loop-stop classification, and cap retagging. |
 | `quest_checks/` | Python package that provides the installed `quest-checks` CLI for running Quest validators. |
-| `quest_claude_bg_run.py` | Standalone background-agent transport runner for `claude --bg`; returns a structured envelope and keeps Quest-specific policy out of the transport. |
-| `quest_claude_bridge.py` | Explicit API-metered bridge transport from the current host into Claude CLI for Codex-led Claude-designated Quest roles. |
+| `quest_claude_bg_run.py` | Standalone background-agent runner for `claude --bg`. Its envelope records requested pins, available client-recorded model and effort, and any observed pin mismatch. |
+| `quest_claude_bridge.py` | Explicit opt-in `claude --print` transport. It can be API-metered depending on credentials. Quest uses text output and records requested pins with unknown effective values. |
 | `quest_preflight.sh` | Checks second-model readiness before quest routing. Codex-led Claude probes now retain a recent successful host probe under `.quest/cache/` so later quest starts can reuse it. |
 | `quest_claude_probe.py` | Probes a Claude transport by requiring a real artifact write and `handoff.json` under the quest logs directory. |
 | `quest_state.py` | Updates `.quest/<id>/state.json` consistently and refreshes `updated_at`. |
 | `quest_plan_iteration.py` | Seals immutable plan iterations, guards cleanup, and binds automatic refinement verdicts to the next Planner run. |
 | `quest_startup_branch.py` | Creates the startup branch or worktree for a new quest from `.ai/allowlist.json` and returns machine-readable branch context JSON. |
-| `quest_claude_runner.py` | Runs Claude-designated Quest roles through the additive Codex-host Claude adapter, using background-agent or explicit bridge transport plus `bypassPermissions`, explicit `--add-dir` access, declared `--artifact-subset findings-only` Arbiter retries, handoff polling, and `context_health.log` updates. Native Claude-led Quest behavior stays on `Task(...)`. |
+| `quest_claude_runner.py` | Runs Claude-designated roles with saved pins under either orchestrator. Handles background-agent or explicit bridge dispatch, `bypassPermissions`, explicit `--add-dir` access, declared `--artifact-subset findings-only` Arbiter retries, handoff polling, and `context_health.log` updates. |
 | `quest_review_intelligence.py` | CLI wrapper around review-intelligence helpers (`validate-findings`, `merge-findings`, `build-backlog`, `append-deferred`, `scan-backlog`, `normalize-pr-intake`, `select-batch-validation`, `build-fix-batches`, `classify-pr-stop`). |
 | `quest_pr_shepherd_checkout.py` | Inspection-first PR target helper; reports current/target branch state and only runs `gh pr checkout` with `--apply`. |
 | `quest_pr_shepherd_collect_intake.py` | Collects compact records-shaped PR shepherd intake for normalization. |

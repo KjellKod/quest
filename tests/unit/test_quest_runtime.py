@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import json
+import os
 import stat
 import subprocess
+import sys
 from argparse import Namespace
 from pathlib import Path
 
+import pytest
 import quest_claude_probe
 import quest_claude_runner
 import quest_runtime.claude_runner as claude_runner_module
@@ -1147,7 +1150,12 @@ def test_cli_quest_claude_runner_relative_non_dot_cwd_resolves_bridge_script(
     assert exit_code == 0
     assert captured["bridge_script"] == expected_bridge_script
     assert "repo/repo" not in str(captured["bridge_script"])
-    assert '"result_kind": "text_fallback"' in payload
+    result = json.loads(payload)
+    assert result["result_kind"] == "text_fallback"
+    assert result["requested_model"] == args.model
+    assert result["requested_effort"] == "medium"
+    assert result["effective_model"] is None
+    assert result["effective_effort"] is None
 
 
 def test_quest_claude_runner_returns_structured_invocation_error_on_bad_phase(
@@ -1640,6 +1648,89 @@ def test_classify_failure_kind_transport_kinds_never_escalate():
         )
 
 
+@pytest.mark.parametrize(
+    (
+        "status",
+        "exit_code",
+        "result_kind",
+        "message",
+        "effective_model",
+        "effective_effort",
+    ),
+    [
+        (
+            "pin_mismatch",
+            11,
+            "pin_mismatch",
+            "wrong effort; missing/empty artifact",
+            "claude-opus-5-6",
+            "medium",
+        ),
+        (
+            "effort_rejected",
+            3,
+            "invocation_error",
+            "Claude CLI rejected the requested effort 'high'. error: unknown option '--effort'",
+            None,
+            None,
+        ),
+    ],
+)
+def test_bg_pin_failure_outranks_handoff_and_external_artifact_retry(
+    tmp_path, status, exit_code, result_kind, message, effective_model, effective_effort
+):
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    attempts = tmp_path / "attempts.txt"
+    runner = tmp_path / "pin_failure.py"
+    handoff = workspace / "handoff.json"
+    _write_planner_state(workspace)
+    _write_executable(
+        runner,
+        f"""#!/usr/bin/env python3
+import json
+from pathlib import Path
+with Path({str(attempts)!r}).open("a") as log:
+    log.write("attempt")
+Path({str(handoff)!r}).write_text(json.dumps({{
+    "status": "needs_human", "questions": ["Use A?"],
+}}))
+print(json.dumps({{"status": {status!r}, "message": {message!r},
+                  "effective_model": {effective_model!r}, "effective_effort": {effective_effort!r}}}))
+raise SystemExit({exit_code})
+""",
+    )
+    prompt = workspace / "prompt.txt"
+    prompt.write_text("x")
+    result = run_claude_role(
+        cwd=workspace,
+        quest_dir=workspace,
+        phase="plan",
+        agent="planner",
+        iteration=1,
+        prompt_file=prompt,
+        handoff_file=handoff,
+        bridge_script=workspace / "unused.py",
+        model="claude-opus-5-6",
+        effort="high",
+        timeout=5,
+        permission_mode="bypassPermissions",
+        artifact_paths=[tmp_path / "missing.md"],
+        transport="background-agent",
+        bg_runner_script=runner,
+        allow_text_fallback=True,
+    )
+    assert result.exit_code == exit_code
+    assert result.result_kind == result_kind
+    assert result.status == status
+    assert message in result.stderr
+    assert result.requested_model == "claude-opus-5-6"
+    assert result.requested_effort == "high"
+    assert result.effective_model == effective_model
+    assert result.effective_effort == effective_effort
+    assert attempts.read_text() == "attempt"
+
+
 def test_run_claude_role_bridge_model_rejection_is_terminal_without_retry(tmp_path):
     attempts = tmp_path / "attempts.txt"
     bridge = tmp_path / "model_rejected_bridge.py"
@@ -1683,9 +1774,70 @@ raise SystemExit(9)
     assert result.status == "model_rejected"
     assert result.rejected_model == "claude-fake-model"
     assert attempts.read_text(encoding="utf-8") == "x"
+    assert result.requested_model == "claude-fake-model"
+    assert result.effective_model is None
+    assert result.effective_effort is None
 
 
-def test_run_claude_role_bridge_model_rejection_does_not_override_success(tmp_path):
+def test_real_bridge_effort_rejection_does_not_retry_missing_external_artifact(
+    tmp_path, monkeypatch
+):
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    _write_planner_state(workspace)
+    prompt_file = workspace / "prompt.txt"
+    prompt_file.write_text("x\n", encoding="utf-8")
+    attempts = tmp_path / "attempts.txt"
+    diagnostic = "error: invalid value for --effort: high"
+    _write_executable(
+        tmp_path / "claude",
+        f"""#!{sys.executable}
+import sys
+from pathlib import Path
+value = sys.argv[sys.argv.index("--permission-mode") + 1] if "--permission-mode" in sys.argv else "default"
+with Path({str(attempts)!r}).open("a") as log:
+    log.write(value + "\\n")
+print("---HANDOFF---\\nSTATUS: complete\\nARTIFACTS: none\\nNEXT: build\\nSUMMARY: done")
+print({diagnostic!r}, file=sys.stderr)
+raise SystemExit(2)
+""",
+    )
+    monkeypatch.setenv("PATH", str(tmp_path), prepend=os.pathsep)
+
+    result = run_claude_role(
+        cwd=workspace,
+        quest_dir=workspace,
+        phase="plan",
+        agent="planner",
+        iteration=1,
+        prompt_file=prompt_file,
+        handoff_file=workspace / "handoff.json",
+        bridge_script=claude_runner_module.DEFAULT_BRIDGE_SCRIPT,
+        model="claude-fake-model",
+        effort="high",
+        timeout=5.0,
+        permission_mode="default",
+        artifact_paths=[tmp_path / "external.md"],
+        poll_interval=0.01,
+        transport="bridge",
+        allow_text_fallback=True,
+    )
+
+    assert attempts.read_text(encoding="utf-8").splitlines() == ["default"]
+    assert result.exit_code == 3
+    assert result.result_kind == "invocation_error"
+    assert result.status == "effort_rejected"
+    assert result.source is None
+    assert "requested effort 'high'" in result.stderr and diagnostic in result.stderr
+    assert result.requested_model == "claude-fake-model"
+    assert result.requested_effort == "high"
+    assert result.effective_model is None and result.effective_effort is None
+
+
+@pytest.mark.parametrize("bridge_exit", [3, 9])
+def test_run_claude_role_bridge_rejection_does_not_override_success(
+    tmp_path, bridge_exit
+):
     bridge = tmp_path / "successful_model_rejected_bridge.py"
     prompt_file = tmp_path / "prompt.txt"
     handoff_file = tmp_path / "handoff.json"
@@ -1704,7 +1856,7 @@ Path({str(handoff_file)!r}).write_text(json.dumps({{
     "next": "code_review",
     "summary": "done",
 }}))
-raise SystemExit(9)
+raise SystemExit({bridge_exit})
 """,
     )
 
@@ -1718,6 +1870,7 @@ raise SystemExit(9)
         handoff_file=handoff_file,
         bridge_script=bridge,
         model="claude-fake-model",
+        effort="high",
         timeout=5.0,
         permission_mode="bypassPermissions",
         artifact_paths=[artifact],
@@ -1730,10 +1883,21 @@ raise SystemExit(9)
     assert result.source == "handoff_json"
     assert result.status is None
     assert result.rejected_model is None
+    assert result.requested_model == "claude-fake-model"
+    assert result.requested_effort == "high"
+    assert result.effective_model is None
+    assert result.effective_effort is None
 
 
-def test_run_claude_role_bridge_model_rejection_outranks_terminal_handoff_without_artifact(
-    tmp_path,
+@pytest.mark.parametrize(
+    ("bridge_exit", "result_kind", "status", "rejected_model"),
+    [
+        (3, "invocation_error", "effort_rejected", None),
+        (9, "model_rejected", "model_rejected", "claude-fake-model"),
+    ],
+)
+def test_run_claude_role_bridge_rejection_outranks_terminal_handoff_without_artifact(
+    tmp_path, bridge_exit, result_kind, status, rejected_model
 ):
     bridge = tmp_path / "rejected_with_handoff_bridge.py"
     prompt_file = tmp_path / "prompt.txt"
@@ -1750,7 +1914,7 @@ Path({str(handoff_file)!r}).write_text(json.dumps({{
     "status": "needs_human",
     "questions": ["stale question?"],
 }}))
-raise SystemExit(9)
+raise SystemExit({bridge_exit})
 """,
     )
 
@@ -1764,6 +1928,7 @@ raise SystemExit(9)
         handoff_file=handoff_file,
         bridge_script=bridge,
         model="claude-fake-model",
+        effort="high",
         timeout=5.0,
         permission_mode="bypassPermissions",
         artifact_paths=[artifact],
@@ -1772,9 +1937,55 @@ raise SystemExit(9)
         transport="bridge",
     )
 
-    assert result.result_kind == "model_rejected"
+    assert result.result_kind == result_kind
+    assert result.status == status
     assert result.source is None
-    assert result.rejected_model == "claude-fake-model"
+    assert result.rejected_model == rejected_model
+
+
+def test_run_claude_role_bridge_effort_rejection_does_not_override_outer_timeout(
+    tmp_path,
+):
+    bridge = tmp_path / "timed_out_bridge.py"
+    _write_executable(
+        bridge,
+        f"""#!{sys.executable}
+import signal
+
+def stop(signum, frame):
+    print("---HANDOFF---\\nSTATUS: complete\\nARTIFACTS: none\\nNEXT: build\\nSUMMARY: done")
+    raise SystemExit(3)
+
+signal.signal(signal.SIGTERM, stop)
+signal.pause()
+""",
+    )
+    prompt_file = tmp_path / "prompt.txt"
+    prompt_file.write_text("x\n", encoding="utf-8")
+    _write_planner_state(tmp_path)
+
+    result = run_claude_role(
+        cwd=tmp_path,
+        quest_dir=tmp_path,
+        phase="plan",
+        agent="planner",
+        iteration=1,
+        prompt_file=prompt_file,
+        handoff_file=tmp_path / "handoff.json",
+        bridge_script=bridge,
+        model="claude-fake-model",
+        effort="high",
+        timeout=1.0,
+        permission_mode="default",
+        poll_interval=0.01,
+        transport="bridge",
+        allow_text_fallback=True,
+    )
+
+    assert result.exit_code == 3
+    assert result.result_kind == "timeout"
+    assert result.source is None
+    assert result.status is None
 
 
 def test_run_claude_role_bridge_self_timeout_remains_retryable_timeout(tmp_path):
