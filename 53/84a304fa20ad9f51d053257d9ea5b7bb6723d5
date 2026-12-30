@@ -1,0 +1,19 @@
+.skills/quest/delegation/workflow.md
+  s_a2468c9d13cefa::t_4358c9c63f4576 1400
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "5384a304fa20ad9f51d053257d9ea5b7bb6723d5",
+  "prompts": {},
+  "sessions": {
+    "s_a2468c9d13cefa": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c84c-a747-7543-901c-bc802a2b6a49",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "KjellKod <kjell.hedstrom@gmail.com>"
+    }
+  }
+}
