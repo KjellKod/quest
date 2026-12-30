@@ -24,6 +24,12 @@ import subprocess
 import sys
 from pathlib import Path
 
+from quest_runtime.build_approval import (
+    BuildApprovalError,
+    approved_plan,
+    prepare_build_approval,
+    record_build_answer,
+)
 from quest_runtime.layout import quest_owner
 from quest_runtime.state import (
     PhaseMismatchError,
@@ -83,9 +89,22 @@ def parse_args() -> argparse.Namespace:
         help="Record current human feedback before a validated return to plan.",
     )
 
+    phase_group.add_argument("--prepare-build-approval", action="store_true")
+    phase_group.add_argument(
+        "--record-build-answer", choices=("approve", "refuse", "unclear")
+    )
+    phase_group.add_argument("--approved-plan", action="store_true")
+
     parser.add_argument(
         "--source",
-        choices=("walkthrough", "sharpen", "build_gate", "resume_instruction"),
+        choices=(
+            "walkthrough",
+            "sharpen",
+            "build_gate",
+            "resume_instruction",
+            "build_choice",
+            "automation",
+        ),
     )
     parser.add_argument("--feedback-file")
 
@@ -148,7 +167,12 @@ def main() -> int:
         )
         return 1
 
-    if args.expect_phase and not (args.transition or args.record_user_replan_feedback):
+    if args.expect_phase and not (
+        args.transition
+        or args.record_user_replan_feedback
+        or args.prepare_build_approval
+        or args.record_build_answer
+    ):
         print(
             "--expect-phase requires --transition or --record-user-replan-feedback.",
             file=sys.stderr,
@@ -168,6 +192,69 @@ def main() -> int:
             file=sys.stderr,
         )
         return 1
+
+    if args.prepare_build_approval or args.record_build_answer or args.approved_plan:
+        incompatible = (
+            any(
+                value is not None
+                for value in (
+                    args.status,
+                    args.last_role,
+                    args.last_verdict,
+                    args.quest_mode,
+                    args.plan_iteration,
+                    args.fix_iteration,
+                    args.parked_bg_session,
+                    args.feedback_file,
+                )
+            )
+            or args.clear_parked_bg_session
+        )
+        if incompatible:
+            print(
+                "Build approval commands cannot combine other state mutations.",
+                file=sys.stderr,
+            )
+            return 1
+        if not args.approved_plan and not args.expect_phase:
+            print("Build approval mutations require --expect-phase.", file=sys.stderr)
+            return 1
+        try:
+            if args.approved_plan:
+                print(approved_plan(quest_dir))
+            elif args.prepare_build_approval:
+                print(
+                    json.dumps(
+                        prepare_build_approval(
+                            quest_dir, expected_phase=args.expect_phase
+                        ),
+                        indent=2,
+                    )
+                )
+            else:
+                if not args.source:
+                    raise BuildApprovalError("source_required")
+                print(
+                    json.dumps(
+                        record_build_answer(
+                            quest_dir,
+                            answer=args.record_build_answer,
+                            source=args.source,
+                            expected_phase=args.expect_phase,
+                        ),
+                        indent=2,
+                    )
+                )
+        except (
+            BuildApprovalError,
+            PhaseMismatchError,
+            StateError,
+            ValueError,
+            OSError,
+        ) as exc:
+            print(f"Error: {exc}", file=sys.stderr)
+            return 1
+        return 0
 
     if args.record_user_replan_feedback:
         incompatible_mutation = (
@@ -271,7 +358,7 @@ def main() -> int:
     except StateError as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
-    except ReplanError as exc:
+    except (ReplanError, BuildApprovalError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
     print(json.dumps(state, indent=2))

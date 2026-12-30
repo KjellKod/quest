@@ -340,7 +340,7 @@ This log is how we measure whether the handoff.json pattern is working. It is di
 
 ### Human Replan Contract
 
-Walkthrough changes, Sharpen revisions, Build-gate rejection, and resumed instructions that request plan changes use one procedure. Human intent takes precedence over stale approval, review, verdict, findings, backlog, or handoff artifacts. Let `N` be locked `state.json.plan_iteration`, and let `<current>` be `plan`, `plan_reviewed`, `presenting`, or `presentation_complete`.
+Walkthrough changes, Sharpen revisions, Build-gate rejection, and resumed instructions that request plan changes use one procedure. Human intent takes precedence over stale approval, review, verdict, findings, backlog, or handoff artifacts. Let `N` be locked `state.json.plan_iteration`, and let `<current>` be `plan`, `plan_reviewed`, `presenting`, `presentation_complete`, or `building` with a still-pending dispatch. A completed builder handoff continues to review; do not discard its work to replan. Use `resume_instruction` for a changed plan discovered before dispatch from `building`.
 
 1. Write the user's current, non-empty feedback to a prepared input file. Do not write canonical `user_feedback.md` directly. Use the source-specific shape below so the Planner receives iteration and decision context:
    - Walkthrough:
@@ -392,8 +392,8 @@ If the user provides a quest ID matching either supported Quest ID format (`<slu
    - `phase: plan` + approved (arbiter verdict in workflow, or reviewer-a verdict with remapped `next: "builder"` in solo; accept legacy `next: "arbiter"` too) → proceed to Step 3.5 (Interactive Presentation)
    - `phase: plan_reviewed` → proceed to Step 3.5 (Interactive Presentation)
    - `phase: presenting` → proceed to Step 3.5 (Interactive Presentation)
-   - `phase: presentation_complete` → proceed to Step 4 gate check (ask to proceed with build)
-   - `phase: building` → check for builder output, route to review
+   - `phase: presentation_complete` → proceed to Step 4, reuse a verified recorded approval or ask once when approval is missing
+   - `phase: building` → preserve and validate completed builder output, then route to review without restarting Build. If dispatch is still pending, use Step 4 approval and dispatch checks before invoking the builder
    - `phase: reviewing` → check if fixes needed
    - `phase: complete` → show summary
 
@@ -710,12 +710,18 @@ You are Plan Reviewer B.
 
 After plan approval, present the plan interactively before proceeding to build.
 
-**THIS IS A MANDATORY STOP POINT.** You MUST present the plan to the human user, ask for their approval, and STOP execution until the human responds. Do not assume approval. Do not skip this step. Do not auto-approve. Do not proceed to Step 4 until the human has explicitly approved.
+**Approval is tied to one reviewed plan.** Present the summary before Build. A clear Build choice is sufficient once, including when resuming. Walkthrough, Sharpen completion, silence and unclear replies never grant consent. Only the originating owner can permit automatic Build, through the checked gate in Step 4. A recorded refusal, unclear reply or required reconfirmation takes precedence over automation.
 
-**On entry:** Transition state atomically: `python3 scripts/quest_state.py --quest-dir .quest/<id> --transition presenting --status in_progress --expect-phase plan_reviewed` — if this fails, report the validation error to the user and STOP. Do NOT modify state.json manually.
+**On entry from `plan_reviewed`:** Transition state atomically: `python3 scripts/quest_state.py --quest-dir .quest/<id> --transition presenting --status in_progress --expect-phase plan_reviewed` — if this fails, report the validation error to the user and STOP. Do NOT modify state.json manually.
+
+On resume, preserve an existing `presenting`, `presentation_complete` or pending `building` phase. Do not transition backwards or clear builder output. Before reading the plan for presentation, run the following with `--expect-phase` set to the actual current phase:
+```bash
+python3 scripts/quest_state.py --quest-dir .quest/<id> --prepare-build-approval --expect-phase presenting
+```
+Read `build_approval.plan_path` from the returned state. This absolute path is the fixed reviewed copy. Reuse verified iteration snapshots where available; the copy stays outside `phase_02_implementation`. The helper records its digest and iteration without granting consent. It preserves a refusal or unclear reply across resume. On a mismatch, stop and send the changed plan through the Human Replan Contract, complete review and explicit approval. Never refresh the copy to silently accept edited content.
 
 **1. Show Executive Summary:**
-   Extract a five-section executive summary from `.quest/<id>/phase_01_plan/plan.md`. Each section has a precedence chain — pull the first match. Omit any section whose source isn't present. Do NOT fabricate content for a missing section.
+   Extract a five-section executive summary from that fixed `build_approval.plan_path`. Each section has a precedence chain — pull the first match. Omit any section whose source isn't present. Do NOT fabricate content for a missing section.
 
    a. **Problem (1–2 lines)** — pull from `## Overview` → `## Problem` → first non-heading paragraph of the plan (skip YAML frontmatter, skip lines starting with `#`).
    b. **Approach (2–4 lines)** — pull from `## Approach` → `## Strategy` → `## Solution` → first paragraph of `## Implementation`.
@@ -745,7 +751,7 @@ After plan approval, present the plan interactively before proceeding to build.
      • <bullet>
      • ...
 
-   Full plan: .quest/<id>/phase_01_plan/plan.md
+   Full plan: <absolute build_approval.plan_path>
    Verdict: <workflow mode: NEXT line from arbiter handoff; solo mode: Reviewer A next after solo remapping>
    ═══════════════════════════════════════════
    ```
@@ -766,18 +772,21 @@ After plan approval, present the plan interactively before proceeding to build.
    ```
      3. Looks good, proceed to build
    ```
-   STOP and wait for the human to respond. Do not assume a default.
+   STOP and wait for the human to respond. Do not assume a default. For owner-authorized automatic Build, the summary may be informational. Transition from `presenting` to `presentation_complete` without recording consent, then Step 4 checks whether automation is still permitted. It cannot override a saved human refusal or uncertainty.
 
 **3. Handle Menu Response:**
    - **Option 1 (walkthrough)** — also matches `walk`, `walkthrough`, `phases`, `detail`, `detailed`, `yes`: Continue to substep 4 (Phase Extraction). After the walkthrough completes (substep 7's last-phase branch), return here and re-show the menu **with option 1 removed** (only options 2 and 3 remain). Repeat handling.
-   - **Option 2 (sharpen)** — also matches `sharpen`, `grill`, `stress`, `challenge`: Invoke the `/sharpen` skill (`.skills/sharpen/SKILL.md`). **When the plan contains a `## UX Defaults` section, pass `ux-defaults` as the argument so sharpen runs its six-question UX interview against the plan; otherwise invoke sharpen against `.quest/<id>/phase_01_plan/plan.md` for a generic sharpen pass.** When sharpen completes, read its structured exit summary (Resolved / Open / Next):
-     - If the **Next** field says `no changes needed` (or equivalent — no revisions listed): Transition state atomically `python3 scripts/quest_state.py --quest-dir .quest/<id> --transition presentation_complete --status complete --expect-phase presenting` — if this fails, report the validation error to the user and STOP. Do NOT modify state.json manually. Then proceed to Step 4. **Sharpen completion is terminal — do not re-show the menu.**
+   - **Option 2 (sharpen)** — also matches `sharpen`, `grill`, `stress`, `challenge`: Invoke the `/sharpen` skill (`.skills/sharpen/SKILL.md`). **When the plan contains a `## UX Defaults` section, pass `ux-defaults` as the argument so sharpen runs its six-question UX interview against the plan; otherwise invoke sharpen against the fixed `build_approval.plan_path` for a generic sharpen pass. Treat this copy as read-only: return proposed revisions through Change Handling.** When sharpen completes, read its structured exit summary (Resolved / Open / Next):
+     - If the **Next** field says `no changes needed` (or equivalent — no revisions listed): Transition state atomically `python3 scripts/quest_state.py --quest-dir .quest/<id> --transition presentation_complete --status complete --expect-phase presenting` — if this fails, report the validation error to the user and STOP. Do NOT modify state.json manually. Then proceed to the regular Step 4 gate. Sharpen itself grants no Build approval. Do not re-show the presentation menu after an unchanged Sharpen pass.
      - If the **Next** field lists revisions (e.g. `re-plan with these revisions: …`): Jump to substep 8 (Change Handling) using the **sharpen entry path**. Substep 8(a) is skipped; substep 8(b) writes the sharpen-format block to user_feedback.md.
-   - **Option 3 (proceed)** — also matches `proceed`, `build`, `looks good`, `ship it`, `no`, `n`, `skip`: Transition state atomically `python3 scripts/quest_state.py --quest-dir .quest/<id> --transition presentation_complete --status complete --expect-phase presenting` — if this fails, report the validation error to the user and STOP. Do NOT modify state.json manually. Then proceed to Step 4 (Build Phase).
-   - **Unrecognized response:** Re-ask the menu once. If still unrecognized, treat as Option 3.
+   - **Option 3 (Build)**: a clear choice of option 3, `build`, or equivalent explicit implementation consent records the answer once:
+     `python3 scripts/quest_state.py --quest-dir .quest/<id> --record-build-answer approve --source build_choice --expect-phase presenting`.
+     Then transition to `presentation_complete` as above and continue to Step 4 without asking again. If either command fails, stop and report its error. Bare `yes` in the first menu still means walkthrough. `no`, `n` and `skip` do not mean Build.
+   - **Refusal without requested revisions:** record `--record-build-answer refuse --source build_choice --expect-phase presenting`, then wait. This survives resume and blocks automatic Build until a later explicit approval.
+   - **Unclear response:** record `--record-build-answer unclear --source build_choice --expect-phase presenting`. Clarify once. If the reply is still unclear or absent, wait with the recorded answer unchanged. Never default to Build.
 
 **4. Extract Phases from Plan:**
-   Parse plan.md to identify phases using these patterns (in order of precedence):
+   Parse the same fixed `build_approval.plan_path` to identify phases using these patterns (in order of precedence):
 
    a. **Explicit phase headers** - Look for:
       - `### Phase 1:` or `### Phase 1 -` (h3 with "Phase N")
@@ -843,25 +852,30 @@ After plan approval, present the plan interactively before proceeding to build.
 
 ### Step 4: Build Phase
 
-**MANDATORY GATE CHECK — Do not skip this:**
-- Read `auto_approve_phases.implementation` from allowlist
-- If false (default): You MUST ask the user "Plan approved. Proceed with implementation?" and then STOP and wait for the human to respond. Do not proceed until the human explicitly says yes. Do not assume approval. Do not auto-approve.
-- If true: You may proceed without asking
-- **If you have not received explicit human approval from Step 3.5 or this gate, STOP NOW and ask.**
-- If the human rejects Build with requested plan changes, run the Human Replan Contract with `--source build_gate`. If implementation is auto-approved, a late change from `presentation_complete` is a resumed instruction and uses `--source resume_instruction`.
+**Use the recorded decision, do not ask twice:**
+- Read the originating owner's `auto_approve_phases.implementation` policy and the saved `build_approval` record. Never use another workspace's automatic-approval setting.
+- If approval is already recorded, validate it with `python3 scripts/quest_state.py --quest-dir .quest/<id> --approved-plan`. Success returns the absolute approved plan path. Do not ask for a second Build confirmation.
+- With a pending decision, record automatic approval only if the owner's policy permits it: `python3 scripts/quest_state.py --quest-dir .quest/<id> --record-build-answer approve --source automation --expect-phase presentation_complete`. The helper rejects refusal, unclear replies and required explicit reconfirmation even when automation is enabled.
+- Otherwise, for a pending decision, ask once, “Proceed with implementation of this plan?” Record a clear yes with `--record-build-answer approve --source build_gate --expect-phase presentation_complete`. Record refusal or uncertainty using `refuse` or `unclear` with the same source. Clarify an unclear answer once, then wait. On resume, a saved refusal or unclear answer remains waiting for a new clear user decision; do not restart the questions merely because the session resumed. Silence never grants approval.
+- A compatible older quest awaiting Build, or paused immediately before dispatch, may lack approval evidence. Preserve existing builder artifacts, prepare the reviewed copy, show its summary and ask once for explicit approval. Use the actual current phase for the prepare/answer commands. Do not infer consent from `presentation_complete`, `building`, prior Sharpen, or a successful installation. Do not reset completed builder work or require new approval merely to review completed work.
+- A changed iteration, live plan or frozen copy stops Build. Use the existing full replan and review path, then present the revision for explicit approval even if automation is enabled. Do not repair a mismatch by replacing approval metadata or taking a new copy of unreviewed bytes.
+- A requested revision uses the Human Replan Contract with `--source build_gate`; a late resumed change uses `--source resume_instruction`. The new revision invalidates the old approval.
 
 **Build:**
 
-1. **Atomic transition:** `python3 scripts/quest_state.py --quest-dir .quest/<id> --transition building --status in_progress --last-role builder_agent --expect-phase presentation_complete` — if this fails, report the validation error to the user and STOP. Do NOT modify state.json manually.
+1. **Atomic transition:** The locked transition rechecks approval, plan iteration and both live/copy digests. Run `python3 scripts/quest_state.py --quest-dir .quest/<id> --transition building --status in_progress --last-role builder_agent --expect-phase presentation_complete` — if this fails, report the validation error to the user and STOP. Do NOT modify state.json manually.
+
+If resuming an interrupted pending dispatch already in `building`, keep that phase and continue with the dispatch verification below. Do not repeat the transition or erase completed artifacts.
 
 2. **Invoke Builder** (entrypoint selected from runtime matrix):
+   - Immediately before **every dispatch**, including a retry after interruption, run `python3 scripts/quest_state.py --quest-dir .quest/<id> --approved-plan`. Stop on failure. Pass the returned absolute path as the sole implementation plan. Native Codex dispatch must run this check before spawning; all builder runners, including an explicitly selected Gemini route, enforce the same check before calling their transport. A prior successful transition is not dispatch approval for changed bytes.
    - Read `models.builder` from `.quest/<id>/orchestration.json`.
    - If builder runtime is Codex, invoke through the matrix entrypoint: local Codex subagent in Codex-led sessions, the Codex runner only in Claude-led sessions.
    - If builder model is Claude, invoke through the Quest Claude runner under either orchestrator.
    - Run the builder from `source_workspace_root`. If this quest uses a separate worktree, source changes happen there while `.quest/<id>/...` artifacts still point at the original repo root.
    - **Artifact preparation** (per Handoff File Polling §5): Resolve and prepare `pr_description.md`, `builder_feedback_discussion.md`, and `handoff.json` in `.quest/<id>/phase_02_implementation/`.
    - Prompt: Reference file paths only, do not embed content:
-     - Approved plan: `.quest/<id>/phase_01_plan/plan.md`
+     - Approved plan: `<absolute path returned by --approved-plan>`
      - Quest brief: `.quest/<id>/quest_brief.md`
    - Require the prompt to include:
      - If using Codex path: `Read your instructions: .skills/quest/agents/builder.md`

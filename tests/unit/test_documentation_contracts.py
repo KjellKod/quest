@@ -227,11 +227,25 @@ def test_approval_configurations_keep_presentation_mandatory() -> None:
     ):
         assert f"auto_approve_phases.{setting}" in workflow
     assert "Interactive Plan Presentation (MANDATORY HUMAN GATE)" in workflow
-    assert (
-        'If false (default): You MUST ask the user "Plan approved. Proceed with implementation?"'
-        in workflow
-    )
-    assert "If true: You may proceed without asking" in workflow
+    gate = workflow.split("### Step 4: Build Phase", 1)[1].split(
+        "### Step 5: Review Phase", 1
+    )[0]
+    assert "--approved-plan" in gate
+    assert "Do not ask for a second Build confirmation" in gate
+    assert "--record-build-answer approve --source automation" in gate
+    assert "refusal, unclear replies and required explicit reconfirmation" in gate
+    assert "for a pending decision, ask once" in gate
+    assert "do not restart the questions merely because the session resumed" in gate
+    assert "every dispatch" in gate
+    menu = workflow.split("**3. Handle Menu Response:**", 1)[1].split(
+        "**4. Extract Phases from Plan:**", 1
+    )[0]
+    assert "Bare `yes` in the first menu still means walkthrough" in menu
+    assert "--record-build-answer refuse" in menu
+    assert "--record-build-answer unclear" in menu
+    assert "Never default to Build" in menu
+    assert "Sharpen itself grants no Build approval" in menu
+    assert "treat as Option 3" not in menu
 
 
 def test_solo_automatic_refinement_has_an_explicit_workflow_only_free_order() -> None:

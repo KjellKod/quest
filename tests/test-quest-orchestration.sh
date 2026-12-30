@@ -1137,6 +1137,14 @@ PY
       }
     fi
 
+    # Presentation completion alone is not Build consent, even with automation on.
+    if python3 "$STATE_SCRIPT" --quest-dir "$tmpdir/.quest/example" --transition building --expect-phase presentation_complete >/dev/null 2>&1; then
+      echo "approval group=$setting accepted missing Build approval"
+      rm -rf "$tmpdir"
+      return 1
+    fi
+    python3 "$STATE_SCRIPT" --quest-dir "$tmpdir/.quest/example" --prepare-build-approval --expect-phase presentation_complete >/dev/null || { rm -rf "$tmpdir"; return 1; }
+    python3 "$STATE_SCRIPT" --quest-dir "$tmpdir/.quest/example" --record-build-answer approve --source build_gate --expect-phase presentation_complete >/dev/null || { rm -rf "$tmpdir"; return 1; }
     python3 "$STATE_SCRIPT" --quest-dir "$tmpdir/.quest/example" --transition building --status in_progress --expect-phase presentation_complete >/dev/null || {
       echo "approval group=$setting failed Build after required approvals"
       rm -rf "$tmpdir"
@@ -1150,8 +1158,8 @@ PY
     rm -rf "$tmpdir"
   done
 
-  grep -Fq 'If false (default): You MUST ask the user "Plan approved. Proceed with implementation?"' "$WORKFLOW_MD" || return 1
-  grep -Fq 'If true: You may proceed without asking' "$WORKFLOW_MD" || return 1
+  grep -Fq 'Do not ask for a second Build confirmation' "$WORKFLOW_MD" || return 1
+  grep -Fq -- '--record-build-answer approve --source automation' "$WORKFLOW_MD" || return 1
   grep -Fq 'Interactive Plan Presentation (MANDATORY HUMAN GATE)' "$WORKFLOW_MD" || return 1
 }
 

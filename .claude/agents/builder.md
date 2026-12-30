@@ -21,7 +21,7 @@ Before starting work:
 
 ## Important
 
-- Follow the approved plan step by step
+- Follow the verified approved plan copy supplied by absolute path. Never substitute the mutable plan or bypass a failed approval guard.
 - Run tests after each significant change
 - Write PR description to `.quest/<id>/phase_02_implementation/pr_description.md`
 - Record decisions in `.quest/<id>/phase_02_implementation/builder_feedback_discussion.md`

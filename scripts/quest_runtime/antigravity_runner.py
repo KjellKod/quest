@@ -30,6 +30,11 @@ from quest_runtime.artifacts import (
     any_artifact_missing_or_empty,
     prepare_artifact_files,
 )
+from quest_runtime.build_approval import (
+    BuildApprovalError,
+    approved_plan,
+    builder_plan_instruction,
+)
 from quest_runtime.claude_runner import (
     RunResult,
     append_context_health_log,
@@ -349,6 +354,24 @@ def run_antigravity_role(
             stderr=f"could not read prompt file: {exc}",
         )
 
+    if agent == "builder":
+        try:
+            prompt = (
+                builder_plan_instruction(
+                    approved_plan(resolved_quest_dir, dispatch=True)
+                )
+                + prompt
+            )
+        except (BuildApprovalError, StateError) as exc:
+            return RunResult(
+                exit_code=1,
+                handoff_state="missing",
+                result_kind="precondition_failed",
+                source=None,
+                stdout="",
+                stderr=str(exc),
+            )
+
     if resolved_artifact_paths:
         try:
             prepare_artifact_files(
@@ -399,6 +422,18 @@ def run_antigravity_role(
             stderr=str(exc),
         )
 
+    if agent == "builder":
+        try:
+            approved_plan(resolved_quest_dir, dispatch=True)
+        except (BuildApprovalError, StateError) as exc:
+            return RunResult(
+                exit_code=1,
+                handoff_state="missing",
+                result_kind="precondition_failed",
+                source=None,
+                stdout="",
+                stderr=str(exc),
+            )
     try:
         completed = subprocess.run(
             cmd,

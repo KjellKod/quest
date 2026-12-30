@@ -10,6 +10,7 @@ import time
 from pathlib import Path
 
 import pytest
+from quest_runtime.build_approval import prepare_build_approval, record_build_answer
 
 ROOT = Path(__file__).resolve().parents[2]
 RUNNER = ROOT / "scripts/quest_codex_runner.py"
@@ -138,6 +139,14 @@ def role_fixture(cli, monkeypatch, agent="builder", phase="building"):
         )
     )
     (quest / "state.json").write_text(json.dumps({"phase": phase, "plan_iteration": 1}))
+    if agent == "builder":
+
+        (quest / "phase_01_plan").mkdir(exist_ok=True)
+        (quest / "phase_01_plan/plan.md").write_text("Reviewed scope.\n")
+        prepare_build_approval(quest, expected_phase=phase)
+        record_build_answer(
+            quest, answer="approve", source="build_gate", expected_phase=phase
+        )
     paths = expected_artifacts_for_role(quest, phase, agent)
     next_role = {
         "builder": "code_review",

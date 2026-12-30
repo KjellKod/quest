@@ -40,7 +40,7 @@ class ReplanError(Exception):
 
 
 REPLAN_PHASES = frozenset(
-    {"plan", "plan_reviewed", "presenting", "presentation_complete"}
+    {"plan", "plan_reviewed", "presenting", "presentation_complete", "building"}
 )
 REPLAN_SOURCES = frozenset(
     {"walkthrough", "sharpen", "build_gate", "resume_instruction"}
@@ -170,9 +170,34 @@ def _append_replan_history(root: Path, request: dict[str, Any]) -> None:
         raise StateError("write", _state_path(root)) from exc
 
 
+def _validate_pending_builder_replan(quest_dir: Path) -> None:
+    """Allow interrupted dispatch recovery without resetting completed work."""
+    handoff = quest_dir / "phase_02_implementation/handoff.json"
+    try:
+        data = handoff.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return
+    except (OSError, UnicodeError) as exc:
+        raise ReplanError("builder_handoff_invalid") from exc
+    if not data.strip():
+        return
+    try:
+        result = json.loads(data)
+    except ValueError as exc:
+        raise ReplanError("builder_handoff_invalid") from exc
+    if not isinstance(result, dict):
+        raise ReplanError("builder_handoff_invalid")
+    if result.get("status") == "complete" and result.get("next") == "code_review":
+        raise ReplanError("builder_already_complete")
+    if result.get("status") not in {"needs_human", "blocked"}:
+        raise ReplanError("builder_handoff_invalid")
+
+
 def _validate_pending_replan(
     quest_dir: Path, state: dict[str, Any], expected_phase: str
 ) -> dict[str, Any]:
+    if expected_phase == "building":
+        _validate_pending_builder_replan(quest_dir)
     request = state.get("user_replan")
     if not isinstance(request, dict):
         raise ReplanError("feedback_missing")
@@ -252,6 +277,8 @@ def record_user_replan_feedback(
             raise PhaseMismatchError(expected_phase, phase)
         if phase not in REPLAN_PHASES:
             raise ReplanError("phase_forbidden")
+        if phase == "building":
+            _validate_pending_builder_replan(root)
         iteration = state.get("plan_iteration")
         if (
             not isinstance(iteration, int)
@@ -348,14 +375,25 @@ def transition_state(
                 request["lifecycle"] = "planning"
                 request["consumed_at"] = utc_now_iso()
                 state["user_replan"] = request
+        if target_phase in {"plan_reviewed", "building"}:
+            # Local import breaks the approval helper/state lock dependency cycle.
+            from .build_approval import freeze_reviewed_plan, verify_build_approval
+
+            if target_phase == "plan_reviewed":
+                freeze_reviewed_plan(root, state)
+            else:
+                candidate = {
+                    **state,
+                    **{k: v for k, v in updates.items() if v is not None},
+                }
+                verify_build_approval(root, candidate)
         if target_phase == "presentation_complete" and isinstance(
             state.get("user_replan"), dict
         ):
             request = state["user_replan"]
             if request.get("lifecycle") == "reviewed":
-                request["lifecycle"] = "presentation_approved"
-                request["approved_at"] = utc_now_iso()
-                state["approval_invalidated"] = False
+                request["lifecycle"] = "presented"
+                request["presented_at"] = utc_now_iso()
         if target_phase == "plan_reviewed" and isinstance(
             state.get("user_replan"), dict
         ):
@@ -403,12 +441,15 @@ def update_state(
             if requested_phase is not None and requested_phase != actual_phase:
                 raise ReplanError("unvalidated_phase_change")
 
+            if "build_approval" in updates:
+                raise ReplanError("unvalidated_build_approval")
             active_request = state.get("user_replan")
             if isinstance(active_request, dict) and active_request.get("lifecycle") in {
                 "recording",
                 "recorded",
                 "planning",
                 "reviewed",
+                "presented",
             }:
                 if updates.get("approval_invalidated") is False:
                     raise ReplanError("approval_revival_forbidden")

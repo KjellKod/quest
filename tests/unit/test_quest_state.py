@@ -15,6 +15,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from quest_runtime.build_approval import record_build_answer
 import quest_state
 from quest_runtime import state as state_runtime
 
@@ -861,6 +862,8 @@ def test_replan_lifecycle_advances_only_through_review_and_presentation(tmp_path
     )
     state_path.write_text(json.dumps(state), encoding="utf-8")
 
+    (quest_dir / "phase_01_plan").mkdir()
+    (quest_dir / "phase_01_plan/plan.md").write_text("Reviewed revised plan.\n")
     reviewed = state_runtime.transition_state(
         quest_dir,
         target_phase="plan_reviewed",
@@ -879,6 +882,15 @@ def test_replan_lifecycle_advances_only_through_review_and_presentation(tmp_path
         target_phase="presentation_complete",
         expected_phase="presenting",
         status="complete",
+    )
+    assert approved["user_replan"]["lifecycle"] == "presented"
+    assert approved["approval_invalidated"] is True
+
+    approved = record_build_answer(
+        quest_dir,
+        answer="approve",
+        source="build_gate",
+        expected_phase="presentation_complete",
     )
     assert approved["user_replan"]["lifecycle"] == "presentation_approved"
     assert approved["approval_invalidated"] is False

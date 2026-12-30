@@ -66,6 +66,12 @@ Max iterations controlled by `gates.max_plan_iterations` in allowlist.
 
 After plan approval, Quest presents a concise executive summary before build starts. You can ask for a phase-by-phase walkthrough, proceed directly, or sharpen the plan. Sharpening is an adversarial Q&A pass: Quest challenges assumptions and tradeoffs one question at a time, records what is settled, and either proceeds or sends concrete revisions back into planning. This improves the plan and also gives the orchestrator a more exact understanding of what will be built before implementation begins.
 
+### One Build decision for one reviewed plan
+
+The summary and builder use the same fixed plan copy. Quest records its digest, iteration, answer, source and time. Choosing Build approves that copy once; no second confirmation follows. A bare yes in the first presentation menu selects walkthrough. Finishing walkthrough or Sharpen is not consent. A refusal or unclear reply survives resume and blocks automatic Build until explicit approval.
+
+The state transition and every builder dispatch check the approved copy and live plan. Changed content returns to planning and review, then requires explicit approval. Older runs paused before Build without recorded approval show the summary and ask once. Completed implementation is preserved. Owner-authorized automation applies only when no refusal, unresolved reply or reconfirmation requirement exists.
+
 ### Human-requested replanning before Build
 
 Walkthrough changes, Sharpen revisions, Build-gate rejection, and resumed plan-change instructions use one validated contract. With `N` equal to current `state.json.plan_iteration`:
@@ -76,7 +82,7 @@ python3 scripts/quest_state.py --quest-dir .quest/<id> --record-user-replan-feed
 python3 scripts/quest_state.py --quest-dir .quest/<id> --transition plan --status in_progress --expect-phase <current>
 ```
 
-`<current>` may be `plan`, `plan_reviewed`, `presenting`, or `presentation_complete`. The helper records current non-empty feedback before transition, invalidates prior approval, and binds the request to iteration `N+1`. Do not write canonical `user_feedback.md`, hand-edit state, or use `--phase`. The normal review, arbitration in workflow mode, presentation, and human approval gates run again. Solo mode does not require workflow-only Arbiter artifacts.
+`<current>` may be `plan`, `plan_reviewed`, `presenting`, `presentation_complete`, or `building` when dispatch is still pending. Use `resume_instruction` for the last case. Completed builder work continues to review and is not reset. The helper records current non-empty feedback before transition, invalidates prior approval, and binds the request to iteration `N+1`. Do not write canonical `user_feedback.md`, hand-edit state, or use `--phase`. The normal review, arbitration in workflow mode, presentation, and human approval gates run again. Solo mode does not require workflow-only Arbiter artifacts.
 
 ## Full Flow
 

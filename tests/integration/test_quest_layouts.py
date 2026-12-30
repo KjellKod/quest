@@ -1,5 +1,6 @@
 """Exercise state and startup from real workspaces without model calls."""
 
+import hashlib
 import json
 import os
 import shutil
@@ -9,6 +10,8 @@ from pathlib import Path
 
 import pytest
 
+from conftest import stage_distribution
+from test_quest_effort_install import EFFORT_PROMPT, run_interactive_installer
 from quest_runtime import layout
 from quest_runtime.orchestration import DEFAULT_MODELS, write_default_from_allowlist
 from quest_runtime.review_intelligence import build_review_backlog
@@ -61,6 +64,284 @@ def plan(owner, mode="workflow", suffix=""):
     role = "arbiter" if mode == "workflow" else "plan-reviewer-a"
     write(p / f"handoff_{role}.json", dict(status="complete", next="builder"))
     return q
+
+
+def state_command(scripts, q, *args, cwd=None):
+    return run(
+        cwd or q.parent.parent,
+        sys.executable,
+        scripts / "quest_state.py",
+        "--quest-dir",
+        q,
+        *args,
+    )
+
+
+@pytest.mark.parametrize("mode", ["workflow", "solo"])
+def test_legacy_build_without_approval_stops_before_transition(tmp_path, mode):
+    q = plan(tmp_path, mode)
+    state = json.loads((q / "state.json").read_text())
+    state["phase"] = "presentation_complete"
+    write(q / "state.json", state)
+    before = (q / "state.json").read_bytes()
+
+    result = state_command(
+        ROOT / "scripts",
+        q,
+        "--transition",
+        "building",
+        "--expect-phase",
+        "presentation_complete",
+    )
+
+    assert result.returncode != 0, result.stdout + result.stderr
+    assert "approval" in (result.stdout + result.stderr).lower()
+    assert (q / "state.json").read_bytes() == before
+
+
+def ready_for_build(owner, mode, suffix):
+    q = plan(owner, mode, suffix)
+    state = json.loads((q / "state.json").read_text())
+    state["phase"] = "presentation_complete"
+    write(q / "state.json", state)
+    return q
+
+
+def prepare_approval(scripts, q):
+    result = state_command(
+        scripts,
+        q,
+        "--prepare-build-approval",
+        "--expect-phase",
+        "presentation_complete",
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    return json.loads(result.stdout)["build_approval"]
+
+
+def answer_build(scripts, q, answer, source="build_gate"):
+    return state_command(
+        scripts,
+        q,
+        "--record-build-answer",
+        answer,
+        "--source",
+        source,
+        "--expect-phase",
+        "presentation_complete",
+    )
+
+
+def reviewed_for_build(scripts, owner, mode, suffix):
+    q = plan(owner, mode, suffix)
+    phase = "plan"
+    for target in ("plan_reviewed", "presenting", "presentation_complete"):
+        result = state_command(
+            scripts, q, "--transition", target, "--expect-phase", phase
+        )
+        assert result.returncode == 0, result.stdout + result.stderr
+        phase = target
+    return q
+
+
+def test_installed_approval_survives_resume_and_blocks_changed_dispatch(
+    installed_candidate, tmp_path
+):
+    installed, _, _ = installed_candidate
+    parent = tmp_path / "parent installation"
+    shutil.copytree(installed, parent, ignore=shutil.ignore_patterns(".git"))
+    child = parent / "external target"
+    git(child, "init", "-q")
+    source = tmp_path / "candidate snapshot"
+    git(source, "init", "-q")
+
+    for owner in (source, installed, parent):
+        scripts = owner / "scripts"
+        write(
+            owner / ".ai/allowlist.json",
+            {"auto_approve_phases": {"implementation": True}},
+        )
+        for mode in ("workflow", "solo"):
+            automatic_q = reviewed_for_build(scripts, owner, mode, "-automatic")
+            automatic = answer_build(scripts, automatic_q, "approve", "automation")
+            assert automatic.returncode == 0, automatic.stdout + automatic.stderr
+            assert (
+                json.loads(automatic.stdout)["build_approval"]["source"] == "automation"
+            )
+            for answer in ("refuse", "unclear"):
+                q = reviewed_for_build(scripts, owner, mode, "-" + answer)
+                config = (q / "orchestration.json").read_bytes()
+                reviewed = (q / "phase_01_plan/plan.md").read_bytes()
+                prepared = prepare_approval(scripts, q)
+                frozen = q / prepared["plan_path"]
+                assert frozen.read_bytes() == reviewed
+                assert "phase_02_implementation" not in frozen.parts
+                assert prepared["plan_sha256"] == hashlib.sha256(reviewed).hexdigest()
+                assert prepared["plan_iteration"] == 1
+                assert prepared["answer"] == "pending"
+                assert prepared["requires_explicit"] is False
+                recorded = answer_build(scripts, q, answer)
+                assert recorded.returncode == 0, recorded.stdout + recorded.stderr
+                assert prepare_approval(scripts, q)["answer"] == answer
+
+                automatic = answer_build(scripts, q, "approve", "automation")
+                assert automatic.returncode != 0
+                assert (
+                    json.loads((q / "state.json").read_text())["build_approval"][
+                        "answer"
+                    ]
+                    == answer
+                )
+                approved = answer_build(scripts, q, "approve", "build_choice")
+                assert approved.returncode == 0, approved.stdout + approved.stderr
+                record = json.loads(approved.stdout)["build_approval"]
+                assert record["source"] == "build_choice" and record["recorded_at"]
+                entered = state_command(
+                    scripts,
+                    q,
+                    "--transition",
+                    "building",
+                    "--expect-phase",
+                    "presentation_complete",
+                )
+                assert entered.returncode == 0, entered.stdout + entered.stderr
+                # A fresh process resumes between transition and builder dispatch.
+                for cwd in (owner, child):
+                    dispatch = state_command(scripts, q, "--approved-plan", cwd=cwd)
+                    assert dispatch.returncode == 0, dispatch.stdout + dispatch.stderr
+                    dispatched_path = Path(dispatch.stdout.strip())
+                    assert dispatched_path.is_absolute()
+                    assert dispatched_path.resolve() == frozen.resolve()
+                    assert dispatched_path.read_bytes() == reviewed
+                (q / "phase_01_plan/plan.md").write_text(
+                    "Unreviewed edit after approval"
+                )
+                changed = state_command(scripts, q, "--approved-plan", cwd=child)
+                assert changed.returncode != 0
+                assert frozen.read_bytes() == reviewed
+                assert (q / "orchestration.json").read_bytes() == config
+
+
+@pytest.mark.parametrize("approval_recorded", [False, True])
+def test_plan_edit_blocks_approval_or_build_transition(tmp_path, approval_recorded):
+    write(
+        tmp_path / ".ai/allowlist.json",
+        {"auto_approve_phases": {"implementation": True}},
+    )
+    q = ready_for_build(tmp_path, "workflow", "-changed")
+    scripts = ROOT / "scripts"
+    prepared = prepare_approval(scripts, q)
+    frozen = q / prepared["plan_path"]
+    reviewed = frozen.read_bytes()
+    if approval_recorded:
+        approved = answer_build(scripts, q, "approve")
+        assert approved.returncode == 0, approved.stdout + approved.stderr
+    (q / "phase_01_plan/plan.md").write_text("Changed before Build")
+
+    result = (
+        state_command(
+            scripts,
+            q,
+            "--transition",
+            "building",
+            "--expect-phase",
+            "presentation_complete",
+        )
+        if approval_recorded
+        else answer_build(scripts, q, "approve")
+    )
+
+    assert result.returncode != 0, result.stdout + result.stderr
+    assert (
+        json.loads((q / "state.json").read_text())["phase"] == "presentation_complete"
+    )
+    assert frozen.read_bytes() == reviewed
+    assert answer_build(scripts, q, "approve", "automation").returncode != 0
+
+
+@pytest.mark.parametrize(
+    "installed_candidate", ["d99e7b8", "c3c5ff3", "1.13.1"], indirect=True
+)
+def test_direct_upgrade_requires_legacy_approval_and_preserves_completed_build(
+    installed_candidate, tmp_path
+):
+    owner, env, command = installed_candidate
+    saved = []
+    for mode in ("workflow", "solo"):
+        for phase in ("presentation_complete", "building"):
+            q = ready_for_build(owner, mode, "-" + phase)
+            state = json.loads((q / "state.json").read_text())
+            state["phase"] = phase
+            write(q / "state.json", state)
+            if phase == "building":
+                write(
+                    q / "phase_02_implementation/handoff.json",
+                    dict(status="complete", next="code_review"),
+                )
+                (q / "phase_02_implementation/implementation_notes.md").write_text(
+                    "Saved completed builder work"
+                )
+            saved.append((q, phase, (q / "orchestration.json").read_bytes()))
+    allowlist_path = owner / ".ai/allowlist.json"
+    allowlist = allowlist_path.read_bytes()
+    state_before = {q: (q / "state.json").read_bytes() for q, _, _ in saved}
+    stage_distribution(tmp_path / "candidate snapshot")
+    for attempt in range(2):
+        # 1.13.1 requires consent for the effort format migration before upgrade.
+        upgrade_command = (
+            [arg for arg in command if arg != "--force"]
+            if "effort" not in json.loads(allowlist)
+            else command
+        )
+        upgraded = run_interactive_installer(upgrade_command, owner, env)
+        assert upgraded.returncode == 0, upgraded.stdout + upgraded.stderr
+        if attempt == 0 and "effort" not in json.loads(allowlist):
+            assert EFFORT_PROMPT in upgraded.stdout
+            migrated = json.loads(allowlist_path.read_bytes())
+            effort = migrated.pop("effort")
+            assert (
+                effort
+                == json.loads((ROOT / ".ai/allowlist.json").read_text())["effort"]
+            )
+            assert migrated == json.loads(allowlist)
+            allowlist = allowlist_path.read_bytes()
+        else:
+            assert EFFORT_PROMPT not in upgraded.stdout
+            assert allowlist_path.read_bytes() == allowlist
+        for q, _, config in saved:
+            assert (q / "state.json").read_bytes() == state_before[q]
+            assert (q / "orchestration.json").read_bytes() == config
+
+    scripts = owner / "scripts"
+    for q, phase, config in saved:
+        if phase == "building":
+            # Completed legacy work proceeds to review without a repeated build.
+            resumed = state_command(
+                scripts, q, "--transition", "reviewing", "--expect-phase", "building"
+            )
+            assert resumed.returncode == 0, resumed.stdout + resumed.stderr
+            assert (
+                q / "phase_02_implementation/implementation_notes.md"
+            ).read_text() == ("Saved completed builder work")
+        else:
+            denied = state_command(
+                scripts,
+                q,
+                "--transition",
+                "building",
+                "--expect-phase",
+                phase,
+            )
+            assert denied.returncode != 0
+            assert prepare_approval(scripts, q)["requires_explicit"] is True
+            assert answer_build(scripts, q, "approve", "automation").returncode != 0
+            approved = answer_build(scripts, q, "approve")
+            assert approved.returncode == 0, approved.stdout + approved.stderr
+            resumed = state_command(
+                scripts, q, "--transition", "building", "--expect-phase", phase
+            )
+            assert resumed.returncode == 0, resumed.stdout + resumed.stderr
+        assert (q / "orchestration.json").read_bytes() == config
 
 
 def test_conflicting_override_rejected_before_writes(tmp_path):
@@ -327,6 +608,23 @@ def test_installed_full_and_solo_follow_one_owner_across_targets(
                 ("reviewing", plain),
                 ("complete", repo_a),
             ]:
+                if target == "presenting":
+                    prepared = state_command(
+                        scripts, q, "--prepare-build-approval", "--expect-phase", phase
+                    )
+                    assert prepared.returncode == 0, prepared.stdout + prepared.stderr
+                if target == "building":
+                    approved = state_command(
+                        scripts,
+                        q,
+                        "--record-build-answer",
+                        "approve",
+                        "--source",
+                        "build_gate",
+                        "--expect-phase",
+                        phase,
+                    )
+                    assert approved.returncode == 0, approved.stdout + approved.stderr
                 if phase == "building":
                     write(
                         q / "phase_02_implementation/handoff.json",
