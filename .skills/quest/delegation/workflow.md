@@ -1347,65 +1347,30 @@ You are Code Reviewer B.
     ```
 
 10. **Check for Quest updates:**
-   Run this check only from the originating embedded installation. Skip it for a parent installation, an external installation or an uncertain owner. Never run the check from a secondary target.
+   Use the absolute `installation_root` and `owner_root` from startup or resume. Set `layout=embedded` only for a known installation at the originating repository root. Skip source checkouts, parent installations, external installations and uncertain layouts. Never infer the owner from the working directory or check a secondary target, even if it has its own version file.
 
-   **Configuration:**
-   - Read `update_check` from `.ai/allowlist.json`:
-     - `enabled` (default: true) - set to false to disable update checks
-     - `interval_days` (default: 7) - minimum days between checks
+   Capture the single status below as `update_status`. Only `available` warrants an offer. On any other result or error, finish quietly.
 
-   **Logic:**
    ```bash
-   # Only after identifying the originating embedded installation.
-   (
-   cd -- "<absolute-originating-installation>" || exit 1
-   ALLOWLIST_FILE=".ai/allowlist.json"
-   LAST_CHECK_FILE=".quest-last-check"
-   NOW=$(date +%s)
-
-   # Read config (default enabled=true, interval=7)
-   UPDATE_ENABLED=$(jq -r '.update_check.enabled // true' "$ALLOWLIST_FILE" 2>/dev/null)
-   INTERVAL_DAYS=$(jq -r '.update_check.interval_days // 7' "$ALLOWLIST_FILE" 2>/dev/null)
-
-   if [ "$UPDATE_ENABLED" != "false" ]; then
-     INTERVAL_SECONDS=$((INTERVAL_DAYS * 24 * 60 * 60))
-     SHOULD_CHECK=true
-
-     if [ -f "$LAST_CHECK_FILE" ]; then
-       LAST_CHECK=$(cat "$LAST_CHECK_FILE")
-       if [ $((NOW - LAST_CHECK)) -lt $INTERVAL_SECONDS ]; then
-         SHOULD_CHECK=false
-       fi
-     fi
-
-     if $SHOULD_CHECK; then
-       if [ -f "scripts/quest_installer.sh" ] && [ -f ".quest-version" ]; then
-         LOCAL_SHA=$(cat .quest-version 2>/dev/null || echo "")
-         UPSTREAM_SHA=$(git ls-remote "https://github.com/KjellKod/quest.git" "refs/heads/main" 2>/dev/null | cut -f1)
-
-         if [ -n "$LOCAL_SHA" ] && [ -n "$UPSTREAM_SHA" ] && [ "$LOCAL_SHA" != "$UPSTREAM_SHA" ]; then
-           echo ""
-           echo -n "Quest update available. Update now? [Y/n] "
-           read -r response
-           if [ "$response" != "n" ] && [ "$response" != "N" ]; then
-             ./scripts/quest_installer.sh
-           fi
-         fi
-         echo "$NOW" > "$LAST_CHECK_FILE"
-       fi
-     fi
-   fi
-   )
+   update_reply=
+   update_status=$(bash "$installation_root/scripts/quest_update_check.sh" "$owner_root" "${layout:-unknown}") || update_status=skipped
+   printf '%s\n' "$update_status"
    ```
 
-   **Behavior:**
-   - If `update_check.enabled` is `false`, skip entirely
-   - If `.quest-last-check` exists and is recent (within `interval_days`), skip (no network call)
-   - Compare local `.quest-version` SHA with upstream via `git ls-remote`
-   - If different, prompt: "Quest update available. Update now? [Y/n]"
-   - If user accepts (Y or Enter), run the installer
-   - Update `.quest-last-check` with current timestamp (regardless of update availability)
-   - Network errors are silently ignored (graceful degradation)
+   Ask in chat, “Quest update available. Update Quest in <owner path> from main now?” Start with an empty `update_reply` for this offer. Set it to `yes` only for a clear affirmative reply to this question. Build approval, auto-approval and previous replies never count. With no reply or an unclear answer, leave Quest unchanged. On refusal, confirm the update was skipped and stop.
+
+   After consent, run this once. In a new shell, use this offer’s paths, layout, status and confirmed reply. Keep the installer's separate migration prompts. Report refusal or failure and stop. Never retry or use `--force`.
+
+   ```bash
+   if [[ "${update_status:-}" == available && "${update_reply:-}" == yes &&
+         "${layout:-}" == embedded && "$owner_root" -ef "$installation_root" ]]; then
+     (
+       cd -- "$owner_root" || exit 1
+       [[ "$(git rev-parse --show-toplevel)" -ef "$PWD" ]] || exit 1
+       bash ./scripts/quest_installer.sh --branch main
+     )
+   fi
+   ```
 
 ---
 
