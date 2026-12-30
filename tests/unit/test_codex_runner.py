@@ -32,6 +32,8 @@ elif a == ["mcp", "list", "--json"]:
     print(os.environ.get("INVENTORY", "[]"))
 else:
     p = sys.stdin.read()
+    with pathlib.Path(os.environ["CALLS"]).with_suffix(".exec").open("a") as log:
+        log.write("exec\n")
     pathlib.Path(os.environ["CAPTURE"]).write_text(json.dumps({
         "args": a, "prompt": p, "key": os.environ.get("CODEX_API_KEY"),
         "openai_key": os.environ.get("OPENAI_API_KEY"), "pid": os.getpid()}))
@@ -193,6 +195,32 @@ def test_role_forwards_saved_per_role_effort(cli, monkeypatch):
     assert result["result_kind"] == "complete"
     capture = json.loads((cli / "CAPTURE").read_text())
     assert 'model_reasoning_effort="low"' in capture["args"]
+
+
+def test_role_model_rejection_preserves_saved_pin_and_auth_without_retry(
+    cli, monkeypatch
+):
+    quest, _, _ = role_fixture(cli, monkeypatch)
+    monkeypatch.setenv("MODE", "model_rejected")
+    config = quest / "orchestration.json"
+    before = config.read_bytes()
+
+    result = run_role(cli, quest)
+
+    assert result["result_kind"] == "model_rejected"
+    assert result["retry_eligible"] is False
+    assert result["auth_mode"] == "api-key"
+    assert result["requested_model"] == "gpt-saved"
+    assert result["requested_effort"] == "high"
+    assert result["effective_model"] is None
+    assert result["effective_effort"] is None
+    capture = json.loads((cli / "CAPTURE").read_text())
+    assert capture["args"][capture["args"].index("-m") + 1] == "gpt-saved"
+    assert 'model_reasoning_effort="high"' in capture["args"]
+    assert capture["key"] == "fixture-key"
+    assert (cli / "CALLS.exec").read_text() == "exec\n"
+    assert not (cli / "CALLS").exists()
+    assert config.read_bytes() == before
 
 
 def test_role_requires_current_valid_outputs(cli, monkeypatch):

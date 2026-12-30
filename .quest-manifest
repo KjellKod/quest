@@ -42,6 +42,7 @@
 .claude/AGENTS.md
 .codex/AGENTS.md
 docs/guides/quest_setup.md
+docs/guides/model-routing.md
 .agents/skills/README.md
 .agents/skills/celebrate/SKILL.md
 .agents/skills/git-commit-assistant/SKILL.md

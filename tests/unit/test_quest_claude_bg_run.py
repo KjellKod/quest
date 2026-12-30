@@ -29,7 +29,7 @@ import quest_claude_bg_run as bg
 _REAL_OS_KILL = os.kill
 
 FAKE_CLAUDE = r"""#!/usr/bin/env python3
-import os, sys, json, pathlib
+import datetime, os, sys, json, pathlib
 D = pathlib.Path(os.environ["FAKE_BG_DIR"])
 S = os.environ.get("FAKE_BG_SCENARIO", "ok")
 WAIT = os.environ.get("FAKE_BG_WAITFOR", "")
@@ -47,6 +47,10 @@ if args[:1] == ["--bg"]:
     stdin_text = sys.stdin.read()
     (D / "last_bg_stdin.txt").write_text(stdin_text)
     (D / "last_bg_argv.json").write_text(json.dumps(args))
+    (D / "last_bg_pins.json").write_text(json.dumps({
+        key: os.environ.get(key) for key in (
+            "CLAUDE_CODE_DISABLE_MODEL_ACCESS_FALLBACK", "CLAUDE_CODE_EFFORT_LEVEL")
+    }))
     is_resume = "--resume" in args
     sid_arg = args[args.index("--resume") + 1] if is_resume else ""
     name = args[args.index("--name") + 1] if "--name" in args else "?"
@@ -61,6 +65,11 @@ if args[:1] == ["--bg"]:
     if S == "dispatch_model_rejected":
         print("There's an issue with the selected model (claude-bad-1).")
         sys.exit(0)
+    if S == "dispatch_effort_rejected":
+        print(os.environ["FAKE_BG_EFFORT_DIAGNOSTIC"], file=sys.stderr)
+        sys.exit(2)
+    if S == "ok" and "FAKE_BG_EFFORT_DIAGNOSTIC" in os.environ:
+        print(os.environ["FAKE_BG_EFFORT_DIAGNOSTIC"], file=sys.stderr)
     eff = S
     if S == "resume_ok":
         eff = "ok"
@@ -78,8 +87,15 @@ if args[:1] == ["--bg"]:
         rs = rows()
         rs.append(row)
         state.write_text(json.dumps(rs))
+    records = json.loads(os.environ.get("FAKE_BG_TRANSCRIPT", "[]"))
+    if records:
+        for record in records:
+            record.setdefault("timestamp", datetime.datetime.now(datetime.timezone.utc).isoformat())
+        (D / (sid + "-uuid.jsonl")).write_text("".join(json.dumps(record) + "\n" for record in records))
     if eff == "ok" and WAIT:
         pathlib.Path(WAIT).write_text("RESULT")
+    if eff == "ok" and HAND:
+        pathlib.Path(HAND).write_text(json.dumps({"status": "complete"}))
     if eff == "needs_human" and HAND:
         pathlib.Path(HAND).write_text(json.dumps(
             {"status": "needs_human", "questions": ["A or B?"]}))
@@ -1870,3 +1886,314 @@ def test_stop_session_stops_supervisor_during_worker_respawn_gap(shim, tmp_path)
     assert result.settled
     assert "stop respawn1" in _calls(tmp_path)
     assert json.loads((tmp_path / "state.json").read_text()) == []
+
+
+PIN_ENV = {
+    "CLAUDE_CODE_DISABLE_MODEL_ACCESS_FALLBACK": "1",
+    "CLAUDE_CODE_EFFORT_LEVEL": "high",
+}
+
+
+@pytest.mark.parametrize("is_resume", [False, True])
+@pytest.mark.parametrize("isolation", ["none", "inherit"])
+def test_model_and_effort_override_inherited_pins_in_child_and_settings(
+    shim, tmp_path, monkeypatch, is_resume, isolation
+):
+    wait_for = tmp_path / "result.md"
+    monkeypatch.setenv("FAKE_BG_WAITFOR", str(wait_for))
+    monkeypatch.setenv("CLAUDE_CODE_DISABLE_MODEL_ACCESS_FALLBACK", "0")
+    monkeypatch.setenv("CLAUDE_CODE_EFFORT_LEVEL", "low")
+    resume = {}
+    if is_resume:
+        _seed_parent(tmp_path)
+        resume = {"resume": PARENT_SID, "answer": "yes"}
+    result = bg.BgRunner(
+        _args(
+            shim,
+            model="claude-opus-5-6",
+            effort="high",
+            bg_isolation=isolation,
+            wait_for=wait_for,
+            **resume,
+        )
+    ).run()
+
+    assert result.status == "ok"
+    assert json.loads((tmp_path / "last_bg_pins.json").read_text()) == PIN_ENV
+    argv = _last_bg_argv(tmp_path)
+    assert argv.count("--settings") == 1
+    settings = {"env": PIN_ENV}
+    if isolation == "none":
+        settings["worktree"] = {"bgIsolation": "none"}
+    assert json.loads(argv[argv.index("--settings") + 1]) == settings
+    assert argv[argv.index("--model") + 1] == "claude-opus-5-6"
+    assert argv[argv.index("--effort") + 1] == "high"
+
+
+def assistant_pin(model="claude-opus-5-6", effort="high", **extra):
+    return {"type": "assistant", "message": {"model": model}, "effort": effort, **extra}
+
+
+@pytest.mark.parametrize(
+    "requested, records, model, effort, mismatch",
+    [
+        ("claude-opus-5-6", [assistant_pin()], "claude-opus-5-6", "high", False),
+        (
+            "claude-opus-5-6",
+            [assistant_pin(effort="low")],
+            "claude-opus-5-6",
+            "low",
+            True,
+        ),
+        (
+            "claude-opus-5-6",
+            [assistant_pin(effort=None, perTurnEffort="low")],
+            "claude-opus-5-6",
+            None,
+            False,
+        ),
+        (
+            "claude-opus-5-6",
+            [assistant_pin(effort="low", perTurnEffort="high")],
+            "claude-opus-5-6",
+            None,
+            False,
+        ),
+        (
+            "Provider/CLAUDE-OPUS-5-6[1m]",
+            [assistant_pin("claude-opus-5-6-20261230")],
+            "claude-opus-5-6-20261230",
+            "high",
+            False,
+        ),
+        ("opus", [assistant_pin()], "claude-opus-5-6", "high", False),
+        ("claude", [assistant_pin(effort="low")], "claude-opus-5-6", "low", True),
+        (
+            "claude-opus-5-6",
+            [assistant_pin(), assistant_pin("claude-sonnet-5-6", isSidechain=True)],
+            "claude-opus-5-6",
+            "high",
+            False,
+        ),
+        (
+            "claude-opus-5-6",
+            [assistant_pin("claude-sonnet-5-6"), assistant_pin()],
+            None,
+            "high",
+            True,
+        ),
+        (
+            "claude-opus-5-6",
+            [assistant_pin("<synthetic>", effort="low")],
+            None,
+            None,
+            False,
+        ),
+        ("claude-opus-5-6", [], None, None, False),
+    ],
+)
+def test_background_pin_attribution_and_complete_handoff(
+    shim, tmp_path, monkeypatch, requested, records, model, effort, mismatch
+):
+    handoff = tmp_path / "handoff.json"
+    monkeypatch.setenv("FAKE_BG_HANDOFF", str(handoff))
+    monkeypatch.setenv("FAKE_BG_TRANSCRIPT", json.dumps(records))
+    result = bg.BgRunner(
+        _args(
+            shim,
+            handoff_file=handoff,
+            transcripts_root=tmp_path,
+            model=requested,
+            effort="high",
+        )
+    ).run()
+
+    assert handoff.exists()
+    assert result.status == ("pin_mismatch" if mismatch else "ok")
+    assert result.exit_code() == (11 if mismatch else 0)
+    assert result.requested_model == requested
+    assert result.requested_effort == "high"
+    assert result.effective_model == model
+    assert result.effective_effort == effort
+    assert len([call for call in _calls(tmp_path) if call.startswith("bg ")]) == 1
+    assert "stop abc12345" in _calls(tmp_path)
+
+
+def test_resume_ignores_stale_and_unverifiable_history(shim, tmp_path, monkeypatch):
+    _seed_parent(tmp_path)
+    monkeypatch.setenv("FAKE_BG_SCENARIO", "resume_ok")
+    handoff = tmp_path / "handoff.json"
+    monkeypatch.setenv("FAKE_BG_WAITFOR", str(handoff))
+    records = [
+        assistant_pin("claude-other-5-6", "low", timestamp="2025-12-30T12:00:00Z"),
+        assistant_pin("claude-other-5-6", "low", timestamp="not a timestamp"),
+        assistant_pin("claude-other-5-6", "low", timestamp=None),
+        assistant_pin(),
+    ]
+    monkeypatch.setenv("FAKE_BG_TRANSCRIPT", json.dumps(records))
+    result = bg.BgRunner(
+        _args(
+            shim,
+            resume=PARENT_SID,
+            answer="yes",
+            wait_for=handoff,
+            transcripts_root=tmp_path,
+            model="claude-opus-5-6",
+            effort="high",
+        )
+    ).run()
+    assert result.status == "ok"
+    assert result.effective_model == "claude-opus-5-6"
+    assert result.effective_effort == "high"
+
+
+@pytest.mark.parametrize("scenario", ["needs_human", "incomplete", "timeout"])
+def test_recorded_pin_mismatch_overrides_handoff_or_failure_and_tears_down(
+    shim, tmp_path, monkeypatch, scenario
+):
+    handoff = tmp_path / "handoff.json"
+    monkeypatch.setenv("FAKE_BG_HANDOFF", str(handoff))
+    monkeypatch.setenv("FAKE_BG_SCENARIO", scenario)
+    monkeypatch.setenv(
+        "FAKE_BG_TRANSCRIPT", json.dumps([assistant_pin(effort="medium")])
+    )
+    wait_for = tmp_path / "missing.md"
+    result = bg.BgRunner(
+        _args(
+            shim,
+            handoff_file=handoff,
+            transcripts_root=tmp_path,
+            wait_for=wait_for,
+            timeout=0.5,
+            model="claude-opus-5-6",
+            effort="high",
+        )
+    ).run()
+
+    assert result.status == "pin_mismatch"
+    assert result.exit_code() == 11
+    assert result.missing == [str(wait_for)]
+    assert "high" in result.message and "medium" in result.message
+    if scenario == "timeout":
+        assert "exceeded --timeout" in result.message
+    if scenario == "incomplete":
+        assert "missing/empty" in result.message
+    assert "stop abc12345" in _calls(tmp_path)
+
+
+@pytest.mark.parametrize("scenario", ["dispatch_model_rejected", "model_rejected"])
+def test_resume_model_rejection_preserves_parked_handoff_without_fallback(
+    shim, tmp_path, monkeypatch, scenario
+):
+    _seed_parent(tmp_path)
+    handoff = tmp_path / "handoff.json"
+    parked = b'{"status":"needs_human","question":"A or B?"}\n'
+    handoff.write_bytes(parked)
+    monkeypatch.setenv("FAKE_BG_SCENARIO", scenario)
+    monkeypatch.setenv(
+        "FAKE_BG_TRANSCRIPT",
+        json.dumps(
+            [
+                {
+                    "type": "assistant",
+                    "message": {
+                        "content": [
+                            {
+                                "type": "text",
+                                "text": "There's an issue with the selected model (claude-bad-1).",
+                            }
+                        ]
+                    },
+                }
+            ]
+        ),
+    )
+    result = bg.BgRunner(
+        _args(
+            shim,
+            resume=PARENT_SID,
+            answer="yes",
+            handoff_file=handoff,
+            transcripts_root=tmp_path,
+            model="claude-bad-1",
+            effort="high",
+        )
+    ).run()
+
+    assert result.status == "model_rejected"
+    assert result.rejected_model == "claude-bad-1"
+    assert "selected model" in result.message
+    assert handoff.read_bytes() == parked
+    assert len([call for call in _calls(tmp_path) if call.startswith("resume ")]) == 1
+    assert not any(call.startswith("bg ") for call in _calls(tmp_path))
+
+
+@pytest.mark.parametrize(
+    "diagnostic",
+    [
+        "error: option '--effort <level>' argument 'high' is invalid. Allowed choices are low, medium.",
+        "error: unknown option '--effort'",
+        "error: invalid value for --effort: high",
+    ],
+)
+def test_resume_effort_rejection_stops_before_fallback(
+    shim, tmp_path, monkeypatch, kills, diagnostic
+):
+    parent = _seed_parent(tmp_path)
+    handoff = tmp_path / "handoff.json"
+    parked = b'{"status":"needs_human","questions":["A or B?"]}\n'
+    handoff.write_bytes(parked)
+    artifact = tmp_path / "parked.bin"
+    artifact.write_bytes(b"\xff\xfePARTIAL")
+    monkeypatch.setenv("FAKE_BG_SCENARIO", "dispatch_effort_rejected")
+    monkeypatch.setenv("FAKE_BG_EFFORT_DIAGNOSTIC", diagnostic)
+
+    result = bg.BgRunner(
+        _args(
+            shim,
+            name=parent["name"],
+            resume=PARENT_SID,
+            answer="use A",
+            handoff_file=handoff,
+            wait_for=artifact,
+            model="claude-opus-5-6",
+            effort="high",
+        )
+    ).run()
+
+    assert _calls(tmp_path) == [f"resume {parent['name']} sid={PARENT_SID}"]
+    assert not kills
+    assert json.loads((tmp_path / "state.json").read_text()) == [parent]
+    assert handoff.read_bytes() == parked
+    assert artifact.read_bytes() == b"\xff\xfePARTIAL"
+    assert result.status == "effort_rejected"
+    assert result.exit_code() == bg.EXIT_DISPATCH_FAILED
+    assert result.resumed is True and result.fell_back is False
+    assert "high" in result.message and diagnostic in result.message
+    assert result.requested_effort == "high"
+    assert result.effective_model is None and result.effective_effort is None
+
+
+@pytest.mark.parametrize(
+    ("scenario", "diagnostic", "status"),
+    [
+        ("ok", "error: invalid value for --effort: high", "ok"),
+        ("ok", "Warning: lowered --effort to medium", "ok"),
+        (
+            "dispatch_effort_rejected",
+            "Our test uses 'error: invalid value for --effort' in its fixture.",
+            "dispatch_failed",
+        ),
+    ],
+)
+def test_dispatch_does_not_classify_effort_text_without_cli_rejection(
+    shim, tmp_path, monkeypatch, scenario, diagnostic, status
+):
+    artifact = tmp_path / "out.json"
+    monkeypatch.setenv("FAKE_BG_WAITFOR", str(artifact))
+    monkeypatch.setenv("FAKE_BG_SCENARIO", scenario)
+    monkeypatch.setenv("FAKE_BG_EFFORT_DIAGNOSTIC", diagnostic)
+
+    result = bg.BgRunner(_args(shim, effort="high", wait_for=artifact)).run()
+
+    assert result.status == status

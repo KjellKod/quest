@@ -4,12 +4,9 @@
 This script shells out to Claude CLI and returns either plain text or
 structured JSON for non-interactive orchestration flows.
 
-Role in the transport pair: explicit API path. The default Quest
-transport for Codex-led Claude roles is the background-agent runner
-(scripts/quest_claude_bg_run.py, `claude --bg`, subscription billing); this bridge
-remains the path for daemonless contexts (CI, containers), `ANTHROPIC_API_KEY`
-billing, and explicit user/config opt-ins. `claude --print` bills to the
-metered API pool after June 15, 2026. Selection lives in
+Quest defaults to the background-agent runner (`claude --bg`). The bridge
+requires explicit opt-in and works in daemonless contexts such as CI and
+containers. It can be API-metered depending on credentials. Selection lives in
 `.ai/allowlist.json` `claude_role_transport` + scripts/quest_preflight.sh.
 """
 
@@ -17,12 +14,14 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import subprocess
 import sys
 from pathlib import Path
 from typing import Any
 
+EXIT_EFFORT_REJECTED = 3
 EXIT_MODEL_REJECTED = 9
 _MODEL_REJECTION_STDOUT_TAIL_CHARS = 4096
 _MODEL_REJECTED_RE = re.compile(
@@ -30,6 +29,12 @@ _MODEL_REJECTED_RE = re.compile(
     r"|(?:invalid|unknown|unsupported)\s+selected\s+model)"
     r"(?:\s*(?:\(|:)\s*([A-Za-z0-9._:/-]+))?",
     re.IGNORECASE,
+)
+_EFFORT_REJECTED_RE = re.compile(
+    r"^error: (?:option ['\"]--effort(?: <[^>\r\n]+>)?['\"] argument [^\r\n]+? is invalid\b"
+    r"|unknown option ['\"]--effort['\"]"
+    r"|invalid value for --effort(?=[:= \t\r\n]|$))[^\r\n]*",
+    re.IGNORECASE | re.MULTILINE,
 )
 
 
@@ -171,10 +176,13 @@ def run_claude(
     # `claude` is the runtime-family sentinel meaning account-default model —
     # never a CLI model name (defense-in-depth mirroring the bg runner; the
     # quest layer normalizes it away, but direct callers reach here unfiltered).
+    child_env = os.environ.copy()
     if model and model != "claude":
         cmd.extend(["--model", model])
+        child_env["CLAUDE_CODE_DISABLE_MODEL_ACCESS_FALLBACK"] = "1"
     if effort:
         cmd.extend(["--effort", effort])
+        child_env["CLAUDE_CODE_EFFORT_LEVEL"] = effort
     if agents:
         cmd.extend(["--agents", agents])
     if persona:
@@ -197,6 +205,7 @@ def run_claude(
     try:
         cp = subprocess.run(
             cmd,
+            env=child_env,
             text=True,
             capture_output=True,
             timeout=timeout,
@@ -212,6 +221,10 @@ def run_claude(
         # Only a completed, non-zero Claude process is eligible. CLI-missing
         # and TimeoutExpired have their own stable 127/124 contracts below.
         if cp.returncode != 0:
+            # In print mode stdout belongs to the agent response.
+            if effort and _EFFORT_REJECTED_RE.search(cp.stderr):
+                result["status"] = "effort_rejected"
+                return result
             parsed_rejected_model = _classify_model_rejection(cp.stdout, cp.stderr)
             if parsed_rejected_model is not None:
                 result["status"] = "model_rejected"
@@ -281,6 +294,8 @@ def main(argv: list[str] | None = None) -> int:
 
     if result["status"] == "ok":
         return 0
+    if result["status"] == "effort_rejected":
+        return EXIT_EFFORT_REJECTED
     if result["status"] == "model_rejected":
         return EXIT_MODEL_REJECTED
     return 1

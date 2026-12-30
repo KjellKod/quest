@@ -27,7 +27,8 @@ def test_shipped_defaults_round_trip_and_resume_ignores_current_allowlist(
 ):
     allowlist = json.loads((ROOT / ".ai/allowlist.json").read_text())
     path = tmp_path / "orchestration.json"
-    write_default_from_allowlist(path, allowlist["models"], effort=allowlist["effort"])
+    models = {**allowlist["models"], "planner": "gpt-6.2-sol"}
+    write_default_from_allowlist(path, models, effort=allowlist["effort"])
     saved = json.loads(path.read_text())
     assert saved["effort"] == allowlist["effort"]
     assert "codex_reasoning_effort" not in saved
@@ -39,6 +40,8 @@ def test_shipped_defaults_round_trip_and_resume_ignores_current_allowlist(
     assert not migrate_from_snapshot(tmp_path)
     assert path.read_bytes() == before
     assert effort_for_role(saved, "builder") == "medium"
+    assert saved["models"]["planner"] == "gpt-6.2-sol"
+    assert effort_for_role(saved, "planner") == "high"
 
 
 @pytest.mark.parametrize("effort", [None, {}, {"bogus": "medium"}, {"builder": False}])
@@ -118,6 +121,46 @@ def test_claude_roles_require_transport_preflight_under_either_orchestrator(
         orchestrator=orchestrator,
         codex_available=True,
         claude_available=False,
+    )
+
+
+@pytest.mark.parametrize(
+    "model, level, supported",
+    [
+        ("claude-opus-4-6", "xhigh", "low|medium|high|max"),
+        ("vendor/CLAUDE-SONNET-4-6", "xhigh", "low|medium|high|max"),
+        ("gpt-6-luna", "ultra", "low|medium|high|xhigh|max"),
+        ("vendor/gpt-5.6-luna", "ultra", "low|medium|high|xhigh|max"),
+    ],
+)
+def test_known_unsupported_pair_rejects_before_write_and_on_resume(
+    tmp_path, model, level, supported
+):
+    path = tmp_path / "orchestration.json"
+    models = {**DEFAULT_MODELS, "builder": model}
+    effort = {**dict.fromkeys(DEFAULT_MODELS, "medium"), "builder": level}
+    with pytest.raises(ValueError) as creation_error:
+        write_default_from_allowlist(path, models, effort=effort)
+    assert not path.exists()
+    path.write_text(json.dumps({"models": models, "effort": effort}) + "\n")
+    before = path.read_bytes()
+    with pytest.raises(ValueError) as resume_error:
+        migrate_from_snapshot(tmp_path)
+    assert path.read_bytes() == before
+    for error in (creation_error, resume_error):
+        for detail in ("effort.builder", model, level, supported):
+            assert detail in str(error.value)
+
+
+@pytest.mark.parametrize(
+    "model, level", [("vendor/gpt-future", "ultra"), ("claude-future", "xhigh")]
+)
+def test_unknown_models_keep_the_runtime_effort_vocabulary(model, level):
+    assert (
+        effort_for_role(
+            {"models": {"builder": model}, "effort": {"builder": level}}, "builder"
+        )
+        == level
     )
 
 

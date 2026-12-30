@@ -62,7 +62,7 @@ That's it. Quest evaluates complexity, asks clarifying questions if needed, and 
 
 **Recommended:** Add both [Codex CLI](https://developers.openai.com/codex/cli/) and [Claude CLI](https://code.claude.com/docs/en/quickstart) for dual-model reviews. See the [Setup Guide](docs/guides/quest_setup.md) for full instructions, which include using either Codex or Claude as the orchestrator.
 
-> **⚠️ Don't skip the one-time machine setup.** When Codex orchestrates, Claude roles default to the background-agent transport (`claude --bg`), which bills to your **Claude subscription**. Quest sends the initial bg prompt over stdin (required since Claude Code 2.1.191). Without the [one-time setup](docs/guides/quest_setup.md#one-time-machine-setup-for-the-background-agent-transport) — `claude login`, accept bypass mode once, CLI ≥ 2.1.143 — Quest stops and asks you to fix bg or explicitly choose the `claude --print` bridge, which bills to the **metered API pool after June 15, 2026**.
+> **One-time Claude setup.** The default background-agent transport uses `claude --bg`. Sign in with `claude login` for subscription use, accept bypass mode once, and use Claude CLI ≥ 2.1.143. If the background probe fails, Quest pauses for a decision. The `claude --print` bridge requires explicit opt-in and can be API-metered depending on credentials. See the [setup guide](docs/guides/quest_setup.md#one-time-machine-setup-for-the-background-agent-transport).
 
 ## Writing a Good Brief
 
@@ -125,7 +125,7 @@ For advanced patterns (phased execution, plan comparison, model mixing), see the
 | **Review Arbiter** | Converts review findings into canonical decisions |
 | **Fixer** | Applies bounded fixes before the next review pass |
 
-See `.ai/allowlist.json` for the current role models and per-role reasoning effort.
+New quests use Astra for planning and Codex reviews, Sol for building and fixes, and Opus for Claude reviews and adjudication. See [model routing](docs/guides/model-routing.md) for the role and effort matrix. Runtime defaults come from `.ai/allowlist.json`.
 
 ### Choosing and overriding models
 
@@ -150,7 +150,7 @@ planner=<codex-model-id>, builder=<claude-model-id>
 
 A direct JSON role map and a copied `"models": {...}` fragment are accepted too. Omitted roles keep their defaults. The chooser sends the submission to Quest's deterministic parser CLI instead of interpreting it conversationally. Quest rejects duplicate roles and applies the same model-token rules to both formats, then validates runtime-family availability and whether a role is used in the selected solo/full mode. A concrete model ID can still be rejected later by its provider if that account or client does not support it.
 
-Model IDs select the runtime family: `claude` and `claude-*` use Claude; `gemini` and `gemini-*` use Antigravity; other IDs use Codex. Replace the example placeholders above with model IDs supported by your account. Runtime preflight does not prove access to every concrete model.
+Model IDs select the runtime family. `claude` and `claude-*` use Claude, `gemini` and `gemini-*` use Antigravity, and other IDs use Codex. Preflight checks runtime readiness. The chooser checks known model and effort compatibility and uses the native Codex catalog when available. A provider can still reject an invocation. Rejected pins block the role until explicitly resolved.
 
 Claude-led Codex dispatch uses `scripts/quest_codex_runner.py`, which reads the saved model, effort and authentication mode. Codex-led dispatch passes them to local subagents using the controls exposed by the session. If explicit selection is unavailable, inheritance is acceptable only when the parent settings match; otherwise stop with the mismatch instead of silently using a different model. See the canonical [dispatch contract](.skills/quest/delegation/workflow.md#runtime-and-entrypoint-selection-run-once-per-session).
 

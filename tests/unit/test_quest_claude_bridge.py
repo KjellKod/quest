@@ -54,11 +54,15 @@ def test_whitespace_only_source_is_rejected_before_dispatch(
     assert "Prompt is empty" in capsys.readouterr().err
 
 
-def test_run_claude_places_prompt_unchanged_in_argv(monkeypatch) -> None:
+def test_run_claude_passes_pin_environment_and_preserves_text(monkeypatch) -> None:
     captured: list[str] = []
+    env: dict[str, str] = {}
+    monkeypatch.setenv("CLAUDE_CODE_DISABLE_MODEL_ACCESS_FALLBACK", "0")
+    monkeypatch.setenv("CLAUDE_CODE_EFFORT_LEVEL", "low")
 
-    def fake_run(cmd, **_kwargs):
+    def fake_run(cmd, **kwargs):
         captured.extend(cmd)
+        env.update(kwargs.get("env") or {})
         return subprocess.CompletedProcess(cmd, 0, "ok", "")
 
     monkeypatch.setattr(bridge.subprocess, "run", fake_run)
@@ -67,9 +71,10 @@ def test_run_claude_places_prompt_unchanged_in_argv(monkeypatch) -> None:
         prompt=EXACT_PROMPT,
         persona="builder",
         agents='{"builder":{"prompt":"origin"}}',
-        output_format="json",
+        output_format="text",
         timeout=10.0,
-        model="",
+        model="claude-opus-5-6",
+        effort="high",
         system_prompt="",
         append_system_prompt="",
         permission_mode="default",
@@ -80,6 +85,10 @@ def test_run_claude_places_prompt_unchanged_in_argv(monkeypatch) -> None:
     )
 
     assert result["status"] == "ok"
+    assert result["stdout"] == "ok"
+    assert env["CLAUDE_CODE_DISABLE_MODEL_ACCESS_FALLBACK"] == "1"
+    assert env["CLAUDE_CODE_EFFORT_LEVEL"] == "high"
+    assert captured[captured.index("--output-format") + 1] == "text"
     assert captured[2] == EXACT_PROMPT
     assert captured[captured.index("--agents") + 1] == '{"builder":{"prompt":"origin"}}'
 
@@ -109,6 +118,57 @@ def test_bridge_model_rejection_phrases_match_background_classifier(
     if expected_rejection:
         assert background_rejection is not None
         assert bridge_rejection == background_rejection[3]
+
+
+@pytest.mark.parametrize(
+    ("diagnostic", "rejected"),
+    [
+        ("error: option '--effort <level>' argument 'high' is invalid.", True),
+        ("error: unknown option '--effort'", True),
+        ("error: invalid value for --effort: high", True),
+        ("error: unknown option '--effort-other'", False),
+        ("Our fixtures quote 'error: invalid value for --effort'.", False),
+        ("Warning: lowered --effort to medium", False),
+    ],
+)
+def test_bridge_effort_rejection_phrases_match_background_classifier(
+    diagnostic, rejected
+) -> None:
+    assert bool(bridge._EFFORT_REJECTED_RE.search(diagnostic)) is rejected
+    assert bool(bg._EFFORT_REJECTED_RE.search(diagnostic)) is rejected
+
+
+@pytest.mark.parametrize(
+    ("returncode", "effort", "diagnostic_on_stderr", "expected_exit"),
+    [
+        (2, "high", True, 3),
+        (2, "high", False, 1),
+        (2, None, True, 1),
+        (0, "high", True, 0),
+    ],
+)
+def test_bridge_effort_rejection_requires_nonzero_cli_stderr_and_effort_pin(
+    monkeypatch, capsys, returncode, effort, diagnostic_on_stderr, expected_exit
+) -> None:
+    diagnostic = "error: invalid value for --effort: high\n"
+    stdout = "agent response\n" if diagnostic_on_stderr else diagnostic
+    stderr = diagnostic if diagnostic_on_stderr else ""
+    monkeypatch.setattr(
+        bridge.subprocess,
+        "run",
+        lambda cmd, **kwargs: subprocess.CompletedProcess(
+            cmd, returncode, stdout, stderr
+        ),
+    )
+    argv = ["--prompt", "test", "--output-format", "text"]
+    if effort:
+        argv.extend(["--effort", effort])
+
+    assert bridge.main(argv) == expected_exit
+    output = capsys.readouterr()
+    assert output.out == stdout
+    if returncode and diagnostic_on_stderr:
+        assert output.err == diagnostic
 
 
 def test_run_claude_classifies_completed_model_rejection(monkeypatch) -> None:
