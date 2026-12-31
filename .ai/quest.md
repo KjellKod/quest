@@ -115,6 +115,12 @@ Codex-led Quest note:
 
 ## Artifact Preparation and Runtime Fallbacks
 
+### Reviewing work across repositories
+
+Quest records the starting commit and fingerprints of existing edits before changing each Git workspace. Each round uses one patch and one labeled file list for reviewers, arbiter and fixer. This includes committed, staged, unstaged and new files. Unchanged local edits stay out. Overlapping edits are flagged.
+
+Quest investigates unclear changes first. If it still cannot tell which files belong, it asks once about those paths and waits before sharing them, even with automatic Build approval. Ordinary directories use the plan, notes and source files. Older quests may need help identifying the starting commit.
+
 ### Workspace-Local Quest Paths
 
 All Quest-owned artifacts default to `<repo>/.quest/<quest_id>/...`. This keeps artifacts within the workspace root for all runtimes, avoiding sandbox write-boundary issues.

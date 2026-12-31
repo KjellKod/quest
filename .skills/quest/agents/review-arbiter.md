@@ -31,7 +31,7 @@ Adjudicate findings through `AGENTS.md` principles (YAGNI, SRP, KISS, DRY, Quali
 - Current plan: `.quest/<id>/phase_01_plan/plan.md`
 - Reviewer A findings: `.quest/<id>/phase_03_review/review_findings_code-reviewer-a.json`
 - Reviewer B findings: `.quest/<id>/phase_03_review/review_findings_code-reviewer-b.json`
-- The diff / changed files (already the review scope: `git diff` when VCS is available, otherwise the touched files from builder/fixer notes)
+- Read the supplied `review_diff.patch` and `review_scope.json` for Git targets. Resolve paths through the workspace map. Keep `label/path` in findings, write scopes and notes. Respect pre-existing edits marked as overlaps. Use the supplied notes and sources for non-Git targets.
 - **Not** the full reviewer markdown transcripts — the findings JSON is the canonical compact representation. This keeps the context window ~diff-sized, not diff + two review essays.
 - Canonical helper CLI/runtime (for schema reference):
   - `scripts/quest_review_intelligence.py`

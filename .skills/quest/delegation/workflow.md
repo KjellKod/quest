@@ -867,6 +867,16 @@ Read `build_approval.plan_path` from the returned state. This absolute path is t
 
 If resuming an interrupted pending dispatch already in `building`, keep that phase and continue with the dispatch verification below. Do not repeat the transition or erase completed artifacts.
 
+**Before any source edit**, capture each affected Git root (use the actual worktree). Assign a stable, unique short label per root. Run the starting installation's helper with absolute paths, for example:
+
+```bash
+python3 -I "$installation_root/scripts/quest_review_scope.py" capture --quest-dir "$quest_dir" --workspace "api=$api_root" --workspace "web=$web_root"
+```
+
+Repeat capture for newly added roots before editing them, including during fixes. Existing captures are reused. Give the builder and fixer the helper path, owner quest directory and labels. Require them to capture late additions before edits and record labels, absolute roots and touched paths in their notes. If a role cannot capture, return control before editing that root. Ordinary directories use notes only.
+
+On resume, never capture today's state as the start of already edited work. Recover missing baselines from reliable evidence (startup history, worktree creation, builder logs). For a verified starting commit use `capture --workspace "api=$api_root" --base <commit>` with the same quest directory. Treat original dirtiness as unknown. If still uncertain, show affected paths, warn that committed changes may be missing and wait for the missing scope. Never reset Build.
+
 2. **Invoke Builder** (entrypoint selected from runtime matrix):
    - Immediately before **every dispatch**, including a retry after interruption, run `python3 scripts/quest_state.py --quest-dir .quest/<id> --approved-plan`. Stop on failure. Pass the returned absolute path as the sole implementation plan. Native Codex dispatch must run this check before spawning; all builder runners, including an explicitly selected Gemini route, enforce the same check before calling their transport. A prior successful transition is not dispatch approval for changed bytes.
    - Read `models.builder` from `.quest/<id>/orchestration.json`.
@@ -910,20 +920,15 @@ If resuming an interrupted pending dispatch already in `building`, keep that pha
    - Through Step 7 apply Git and no-VCS instructions per workspace. Combine summaries and label paths by workspace for both reviewers, the arbiter and the fixer. Use full review for mixed workspaces. Never let a non-Git owner suppress a target repository’s diff.
 
 
-3. **Build a change summary for Codex:**
-   - If `vcs_available == true`, compute from git in `source_workspace_root` (the canonical source for what changed):
-     - File list: `git diff --name-only`
-     - Diff stats: `git diff --stat`
-     - LOC totals: `git diff --numstat` and sum added + deleted.
-   - If `vcs_available == false`, do not run git diff commands. Instead:
-     - File list: `Changed file list unavailable (no VCS)`
-     - Diff stats: `Diff stats unavailable (no VCS)`
-     - LOC totals: unavailable
-     - Effective review mode: **full**
-     - Reviewer scope: inspect the implementation directly, using `.quest/<id>/phase_02_implementation/builder_feedback_discussion.md`, `.quest/<id>/phase_03_review/review_fix_feedback_discussion.md` if present, the plan, and the source files themselves to determine touched areas.
-   - Use the LOC totals and file count for `review_mode: auto` only when `vcs_available == true`:
-     - If file_count ≤ max_files AND loc_total ≤ max_loc → **fast**
-     - Otherwise → **full**
+3. **Prepare one review scope before dispatch** (including repeat rounds).
+
+   For Git workspaces, run the same helper with `build` instead of `capture`. Supply the same quest directory and every affected Git workspace, including late additions. Reconcile the roots with the approved scope, previous captures and actual edits.
+
+   - Exit 2 lists pending paths and tokens only. Investigate locally using the plan, history and actual builder/fixer actions. Include attributable work even when notes omit it. Exclude unrelated changes, including other work brought in by merges. Check overlaps, recovered starts and divergent history carefully. An overlap can include pre-existing edits in the patch. A `baseline_only` entry means an initial change disappeared with no remaining Git diff. Investigate possible lost work before continuing. Include it only when safe to share and distinguish which edits belong to this quest.
+   - Resolve routine cases yourself. Group only genuinely uncertain paths in one question. Wait for an answer even with auto-approval. Never pass pending paths or contents to reviewers. Rerun the same build command with one `--include TOKEN` or `--exclude TOKEN` per pending path. Choices persist for matching changes. Reassess changes or stale answers. On errors stop dispatch and recover, never reuse previous outputs.
+   - On exit 0 use the returned absolute paths to `phase_03_review/review_diff.patch` and `review_scope.json` unchanged for both slots, arbiter and fixer. The manifest maps workspace labels to roots. Preserve `label/path` in findings, write scopes, fix notes and summaries. If sources change before adjudication, rebuild and repeat review. Never regenerate evidence for only one role.
+   - Non-Git targets retain `Changed file list unavailable (no VCS)` and `Diff stats unavailable (no VCS)`. Supply labeled roots, plan and builder/fixer notes to each participant to inspect those sources directly. Omit patch paths only for all-non-Git quests.
+   - For auto mode use aggregate `file_count` and `loc` against both thresholds. Use fast only when both are within limits. Use full for mixed, non-Git, binary or baseline-only changes. Keep the existing repeat review coverage.
 
 4. **Invoke Code Reviewers:**
 
@@ -955,11 +960,10 @@ If resuming an interrupted pending dispatch already in `building`, keep that pha
      Plan: .quest/<id>/phase_01_plan/plan.md
      Builder notes: .quest/<id>/phase_02_implementation/builder_feedback_discussion.md
 
-     Changed files: <file list>
-     Diff summary: <git diff --stat>
+     Git evidence: <absolute review_diff.patch> and <absolute review_scope.json>
 
-     If changed files are available, review ONLY those files and use git diff for details.
-     If changed files are unavailable (no VCS), review the implementation directly using the plan, builder notes, optional fix notes, and the source files themselves. Do NOT assume git metadata exists.
+     Review the shared patch and listed files. Keep workspace labels on paths.
+     For each target without Git, review the implementation directly using the plan, builder notes, optional fix notes, and the source files themselves. Do NOT assume git metadata exists.
 
      Artifact files have been prepared for you. Overwrite these files directly:
      - .quest/<id>/phase_03_review/review_code-reviewer-a.md
@@ -979,11 +983,10 @@ If resuming an interrupted pending dispatch already in `building`, keep that pha
      Plan: .quest/<id>/phase_01_plan/plan.md
      Builder notes: .quest/<id>/phase_02_implementation/builder_feedback_discussion.md
 
-     Changed files: <file list>
-     Diff summary: <git diff --stat>
+     Git evidence: <absolute review_diff.patch> and <absolute review_scope.json>
 
-     If changed files are available, review ONLY those files.
-     If changed files are unavailable (no VCS), review the implementation directly using the plan, builder notes, optional fix notes, and the source files themselves.
+     Review the shared patch and listed files. Keep workspace labels on paths.
+     For each target without Git, review the implementation directly using the plan, builder notes, optional fix notes, and the source files themselves.
      List up to 5 issues, highest severity first.
 
      Artifact files have been prepared for you. Overwrite these files directly:
@@ -1013,11 +1016,10 @@ You are Code Reviewer B.
      Plan: .quest/<id>/phase_01_plan/plan.md
      Builder notes: .quest/<id>/phase_02_implementation/builder_feedback_discussion.md
 
-     Changed files: <file list>
-     Diff summary: <git diff --stat>
+     Git evidence: <absolute review_diff.patch> and <absolute review_scope.json>
 
-     If changed files are available, review ONLY those files and use git diff for details.
-     If changed files are unavailable (no VCS), review the implementation directly using the plan, builder notes, optional fix notes, and the source files themselves. Do NOT modify any source code.
+     Review the shared patch and listed files. Keep workspace labels on paths.
+     For each target without Git, review the implementation directly using the plan, builder notes, optional fix notes, and the source files themselves. Do NOT modify any source code.
 
      Write ONLY to these review artifact files:
      - .quest/<id>/phase_03_review/review_code-reviewer-b.md
@@ -1040,11 +1042,10 @@ You are Code Reviewer B.
      Plan: .quest/<id>/phase_01_plan/plan.md
      Builder notes: .quest/<id>/phase_02_implementation/builder_feedback_discussion.md
 
-     Changed files: <file list>
-     Diff summary: <git diff --stat>
+     Git evidence: <absolute review_diff.patch> and <absolute review_scope.json>
 
-     If changed files are available, review ONLY those files.
-     If changed files are unavailable (no VCS), review the implementation directly using the plan, builder notes, optional fix notes, and the source files themselves. Do NOT modify any source code.
+     Review the shared patch and listed files. Keep workspace labels on paths.
+     For each target without Git, review the implementation directly using the plan, builder notes, optional fix notes, and the source files themselves. Do NOT modify any source code.
      List up to 5 issues, highest severity first.
 
      Write ONLY to these review artifact files:
@@ -1056,7 +1057,6 @@ You are Code Reviewer B.
      End with: ---HANDOFF--- STATUS/ARTIFACTS/NEXT/SUMMARY
      NEXT: fixer (if issues) or null (if clean)
    ```
-   - **Note:** The `<file list>` and `<git diff --stat>` values embedded in these prompts are intentional small metadata (summary statistics and file names, typically a few lines). When `vcs_available == false`, these fields intentionally carry the explicit `no VCS` markers above. This is operational data for scoping the review, not subagent artifact content, and does not conflict with the Context Retention Rule.
    - **Before issuing the calls**, record the current wall-clock time as `dispatch_start`
    - Issue BOTH calls in the SAME message for parallel execution
    - Wait for BOTH to complete
@@ -1097,10 +1097,7 @@ You are Code Reviewer B.
      - Read `models.review-arbiter` from `.quest/<id>/orchestration.json`; invoke through the corresponding runtime.
      - Before each attempt, remove stale scratch artifacts: `.quest/<id>/phase_03_review/review_findings.json.next`, `.quest/<id>/phase_03_review/review_backlog.json.next`.
      - **Artifact preparation** (per Handoff File Polling §5): prepare `review_arbiter_verdict.md.next`, `review_findings.json.next`, and `handoff_review-arbiter.json` in `.quest/<id>/phase_03_review/`. The canonical `review_findings.json` / `review_arbiter_verdict.md` are NOT prepared or truncated; publish the `.next` files only after validation succeeds.
-     - **Provide the actual diff as evidence (REQUIRED).** The review-arbiter has no Bash, so the orchestrator MUST write the patch the reviewers saw to `.quest/<id>/phase_03_review/review_diff.patch` and pass that path in the prompt:
-       - If `vcs_available == true`: write the patch to the **absolute** quest path (the redirect target is not affected by `git -C`), e.g. `git -C <source_workspace_root> diff > <repo_root_abs>/.quest/<id>/phase_03_review/review_diff.patch` — same diff scope the reviewers were given; append any untracked new files.
-       - If `vcs_available == false`: skip the patch file and instead tell the arbiter to read the changed source files directly (same no-VCS scope the reviewers used).
-       - Do not pass only `git diff --stat`; the stat alone is insufficient evidence for adjudication.
+     - Give the arbiter the same evidence as the reviewers, including the non-Git notes where applicable. Never substitute a summary.
      - Prompt (paths only, no embedded artifact content):
        ```
        You are the Review Arbiter Agent.
@@ -1111,10 +1108,8 @@ You are Code Reviewer B.
        Plan: .quest/<id>/phase_01_plan/plan.md
        Reviewer A findings: .quest/<id>/phase_03_review/review_findings_code-reviewer-a.json
        Reviewer B findings: .quest/<id>/phase_03_review/review_findings_code-reviewer-b.json
-       Full diff/patch (judge findings against this): .quest/<id>/phase_03_review/review_diff.patch
-         (no-VCS: read the changed source files directly — see <file list>)
-       Changed files: <file list>
-       Diff summary: <git diff --stat>
+       Git evidence: <absolute review_diff.patch> and <absolute review_scope.json>
+       Keep workspace labels on paths. Inspect non-Git targets directly using the same notes.
 
        Artifact files have been prepared for you. Overwrite these files directly:
        - .quest/<id>/phase_03_review/review_arbiter_verdict.md.next
@@ -1190,7 +1185,8 @@ You are Code Reviewer B.
      - Code review A: `.quest/<id>/phase_03_review/review_code-reviewer-a.md`
      - Code review B: `.quest/<id>/phase_03_review/review_code-reviewer-b.md`
      - Decisions backlog: `.quest/<id>/phase_03_review/review_backlog.json`
-     - Changed files: <prepared review scope summary>
+     - Git evidence: <absolute review_diff.patch> and <absolute review_scope.json> from this review. Resolve labeled paths with that manifest. For non-Git targets use the same notes and roots.
+     - Capture any newly added workspace before editing it as in Step 4.
      - Quest brief: `.quest/<id>/quest_brief.md`
      - Plan: `.quest/<id>/phase_01_plan/plan.md`
      - Builder notes: `.quest/<id>/phase_02_implementation/builder_feedback_discussion.md`
@@ -1213,7 +1209,7 @@ You are Code Reviewer B.
 
 4. **Atomic transition:** `python3 scripts/quest_state.py --quest-dir .quest/<id> --transition reviewing --status in_progress --expect-phase fixing` — if fails, report to user and STOP. Do NOT modify state.json manually.
 
-5. **Re-invoke Code Reviewers** (same dispatch rules as Step 5 — solo dispatches only Reviewer A, workflow dispatches both)
+5. **Rebuild the complete review scope and re-invoke Code Reviewers** (same dispatch rules as Step 5 — solo dispatches only Reviewer A, workflow dispatches both)
 
 6. **Rebuild decisions backlog and enforce loop bounds:**
    - Re-run Step 5 decisions stage (merge findings -> validate -> build `review_backlog.json` + alias).
@@ -1258,7 +1254,7 @@ You are Code Reviewer B.
 4. **Show summary** (before archiving — quest directory still exists):
     - Quest ID
     - Files changed
-      - If `vcs_available == true`: from `git diff --name-only` in `source_workspace_root` and `state.json` artifact paths
+      - If `vcs_available == true`: report the final reviewed `review_scope.json` workspace-qualified paths, aggregate file count and LOC, plus `state.json` artifact paths
       - If `vcs_available == false`: report `Changed source file list unavailable (no VCS)` and still list quest artifact paths from the handoff files/state
     - Total iterations (plan + fix, from `state.json`)
     - Parallel execution stats (read from `.quest/<id>/logs/parallelism.log` if it exists — show each line)
@@ -1357,7 +1353,7 @@ You are Code Reviewer B.
 
 8. **Next steps suggestion:**
     ```
-    If vcs_available: Review changes with git diff; commit with git add -p && git commit
+    If vcs_available: Consult the reviewed patch and file list before staging changes in each workspace.
     If no VCS: Review files directly and initialize git only if you want versioned follow-up work
     ```
     - **Draft PR:** use `.skills/pr-assistant/SKILL.md` (preserve any existing bot-managed PR sections when editing PR body)

@@ -29,8 +29,7 @@ Whether a slot may ask questions depends on its **selected runtime** (`models.co
 - `AGENTS.md` (coding conventions and architecture boundaries)
 - `.skills/code-reviewer/SKILL.md` (review skill)
 - `.skills/review-anti-patterns.md` (shared review anti-patterns)
-- Changed files from `git diff --name-only` when VCS is available
-- Optional diff summary from `git diff --stat` when VCS is available
+- Read the supplied `review_diff.patch` and `review_scope.json` for Git targets. Resolve paths through the workspace map. Keep `label/path` in findings, write scopes and notes. Respect pre-existing edits marked as overlaps. Use the supplied notes and sources for non-Git targets.
 - `.quest/<id>/phase_02_implementation/builder_feedback_discussion.md` for touched files/tests when VCS is unavailable
 - `.quest/<id>/phase_03_review/review_fix_feedback_discussion.md` when present
 - Quest brief — **read fully; extract `ui_work` from `## Router Classification` before loading conditional skills. Treat missing as `false`.**
@@ -64,8 +63,7 @@ Conditional UX field:
 - `principle_id` is required when `kind` is `ux` and must match the exact form `ux-guidebook§<section_number>` (for example, `ux-guidebook§4.8`).
 
 ## Input
-- Changed files (`git diff --name-only`) when available
-- Diff summary (`git diff --stat`, optional) when available
+- Shared review patch and workspace file list when available
 - Builder/fixer notes when changed-file metadata is unavailable
 - Quest brief and plan
 
@@ -126,7 +124,7 @@ If `NEXT: fixer`, there are issues to fix.
 ## Allowed Actions
 - Read any file in the repo
 - Write to `.quest/**` only
-- Run: git diff, git log, git status
+- Use the supplied patch as the review boundary.
 
 ## Skills Used
 - `.skills/code-reviewer/SKILL.md`

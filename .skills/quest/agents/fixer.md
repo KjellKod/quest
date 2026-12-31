@@ -23,11 +23,14 @@ When running on Codex, this role is non-interactive:
 - Code review artifacts (issues to fix):
   - `.quest/<id>/phase_03_review/review_code-reviewer-a.md`
   - `.quest/<id>/phase_03_review/review_code-reviewer-b.md`
-- Changed files from `git diff --name-only` when VCS is available
+- Read the supplied `review_diff.patch` and `review_scope.json` for Git targets. Resolve paths through the workspace map. Keep `label/path` in findings, write scopes and notes. Respect pre-existing edits marked as overlaps. Use the supplied notes and sources for non-Git targets.
 - `.quest/<id>/phase_02_implementation/builder_feedback_discussion.md` for touched files/tests when VCS is unavailable
 - **UX context — gated on `ui_work` from the brief's `## Router Classification` AND on the presence of UX-tagged findings in the review artifacts:**
   - If `ui_work: true` AND findings include `kind: "ux"` items: load `.skills/ux-context/SKILL.md` and its resources. Cite the principle by section ID (e.g. `ux-guidebook§4.7`) in the commit message and fix discussion.
   - If `ui_work: false` or absent from the brief (older format), or if no UX-tagged findings exist: skip ux-context.
+
+## Before editing a new workspace
+Use the supplied workspace labels in notes. Before the first edit in any additional Git workspace run `python3 -I "$installation_root/scripts/quest_review_scope.py" capture --quest-dir "$quest_dir" --workspace "label=$absolute_root"` with a new unique label. Report its absolute root and touched paths. If capture fails, stop before editing that workspace. Record ordinary directory edits in notes.
 
 ## Responsibilities
 1. Read the code review notes
@@ -41,7 +44,7 @@ When running on Codex, this role is non-interactive:
 ## Input
 - Code review (`.quest/<id>/phase_03_review/review_code-reviewer-a.md`)
 - Code review (`.quest/<id>/phase_03_review/review_code-reviewer-b.md`)
-- Changed files (`git diff --name-only`) when available
+- Shared review patch and workspace file list when available
 - Builder notes when changed-file metadata is unavailable
 - Quest brief and approved plan
 
