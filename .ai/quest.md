@@ -134,7 +134,7 @@ This is runtime-neutral — the same preparation runs whether the orchestrator i
 
 Full and fast reviewers follow the findings schema in `.skills/quest/agents/code-reviewer.md`. The orchestrator validates each slot, even when the agent lacks shell access. On a findings-only retry, the same reviewer repairs the JSON using the original written review.
 
-For invalid plan Arbiter findings, `--artifact-subset findings-only` prepares only `review_findings.retry.json.next` and `handoff_arbiter.retry.json`. The orchestrator preserves the verdict, rejected findings and original handoff until the repair passes validation. It then replaces only the rejected findings.
+For invalid plan Arbiter findings, `--artifact-subset findings-only` prepares only `review_findings.retry.json.next` and `handoff_arbiter.retry.json`. If validation passes, atomically replace only `review_findings.json.next` with `review_findings.retry.json.next`. Keep the verdict and original `handoff_arbiter.json` byte-identical. The original handoff stays authoritative because it already points to the findings path. Retain `handoff_arbiter.retry.json` as execution evidence. If validation fails, preserve all three original files.
 
 ### Fallback Ladder
 
