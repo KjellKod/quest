@@ -132,7 +132,9 @@ Planner preparation verifies the sealed immediate predecessor before truncating 
 
 This is runtime-neutral — the same preparation runs whether the orchestrator is Claude or Codex.
 
-When only Arbiter findings are invalid, the public Claude runner retry uses `--artifact-subset findings-only`. That declared subset prepares only `review_findings.json.next` and `handoff_arbiter.json`, preserving the valid verdict scratch bytes.
+Full and fast reviewers follow the findings schema in `.skills/quest/agents/code-reviewer.md`. The orchestrator validates each slot, even when the agent lacks shell access. On a findings-only retry, the same reviewer repairs the JSON using the original written review.
+
+For invalid plan Arbiter findings, `--artifact-subset findings-only` prepares only `review_findings.retry.json.next` and `handoff_arbiter.retry.json`. The orchestrator preserves the verdict, rejected findings and original handoff until the repair passes validation. It then replaces only the rejected findings.
 
 ### Fallback Ladder
 

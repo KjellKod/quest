@@ -56,8 +56,12 @@ Optional field per finding:
 Markdown review findings must use `[N]` format in current-review order, for example: `[N] Must fix - scripts/example.py:42 - explain the issue and fix`.
 
 Allowed enum values:
+- `kind`: `code`, `plan`, `ux`, `regression-risk`, `review_comment`, `ci`, `correctness`, `plan_review`, `edge-case`, `test_failure`, `build_failure`, `shared_infrastructure`, `cross_cutting`
 - `severity`: `critical`, `high`, `medium`, `low`, `info`
 - `confidence`: `high`, `medium`, `low`
+
+Conditional UX field:
+- `principle_id` is required when `kind` is `ux` and must match the exact form `ux-guidebook§<section_number>` (for example, `ux-guidebook§4.8`).
 
 ## Input
 - Changed files (`git diff --name-only`) when available
@@ -67,7 +71,9 @@ Allowed enum values:
 
 ## Output Contract
 
-You MUST write **two** required artifacts every run — the canonical findings JSON and `handoff.json` — alongside your markdown review. Both are hard contracts; neither is conditional on whether you found issues.
+**Findings-only retry:** Read the existing markdown review as input. Leave it byte-for-byte intact. Write only the assigned findings JSON and a fresh handoff for the same slot. Structure the issues already reported, using `[]` for a clean review.
+
+On a full or fast review, you MUST write **two** required artifacts — the canonical findings JSON and `handoff.json` — alongside your markdown review. Both are hard contracts; neither is conditional on whether you found issues.
 
 **Required findings JSON (always, every run):** Write the canonical findings JSON to your slot's findings path:
 - Reviewer A: `.quest/<id>/phase_03_review/review_findings_code-reviewer-a.json`

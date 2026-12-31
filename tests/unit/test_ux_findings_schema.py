@@ -1,11 +1,18 @@
-"""Verify ux-review's example JSON validates against the canonical findings schema."""
+"""Check Quest review prompts and recovery against the findings validator."""
 
 from __future__ import annotations
 
 import json
 import re
-import sys
 from pathlib import Path
+
+import pytest
+from quest_runtime.artifacts import expected_artifacts_for_role, prepare_artifact_files
+from quest_runtime.review_intelligence import (
+    ALLOWED_KINDS,
+    validate_finding,
+    validate_findings,
+)
 
 
 def _repo_root() -> Path:
@@ -32,10 +39,8 @@ def _extract_example_finding() -> dict:
     )
 
 
-def test_ux_example_finding_validates_against_canonical_schema() -> None:
-    sys.path.insert(0, str(_repo_root() / "scripts"))
-    from quest_runtime.review_intelligence import validate_finding  # noqa: E402
-
+@pytest.fixture
+def ux_finding() -> dict:
     finding = _extract_example_finding()
     # Coerce any placeholder strings into valid example values.
     for field in ("evidence", "write_scope", "related_acceptance_criteria"):
@@ -53,22 +58,47 @@ def test_ux_example_finding_validates_against_canonical_schema() -> None:
     if finding.get("confidence") not in ("high", "medium", "low"):
         finding["confidence"] = "high"
 
-    errors = validate_finding(finding)
-    assert errors == [], f"ux-review example finding does not validate: {errors}"
+    return finding
 
 
-def test_arbiter_contract_documents_canonical_finding_rules() -> None:
-    sys.path.insert(0, str(_repo_root() / "scripts"))
-    from quest_runtime.review_intelligence import ALLOWED_KINDS  # noqa: E402
+def test_ux_example_finding_validates_against_canonical_schema(ux_finding):
+    assert ux_finding["kind"] == "ux"
+    assert validate_finding(ux_finding) == []
 
-    arbiter_text = (
-        _repo_root() / ".skills" / "quest" / "agents" / "arbiter.md"
+
+def test_validator_rejects_unknown_finding_kind(ux_finding) -> None:
+    finding = {**ux_finding, "kind": "bogus"}
+    assert any("field 'kind'" in error for error in validate_finding(finding))
+
+
+@pytest.mark.parametrize("role", ["arbiter", "code-reviewer", "review-arbiter"])
+def test_role_documents_canonical_finding_rules(role: str) -> None:
+    role_text = (
+        _repo_root() / ".skills" / "quest" / "agents" / f"{role}.md"
     ).read_text(encoding="utf-8")
     allowed_kinds = ", ".join(f"`{kind}`" for kind in ALLOWED_KINDS)
 
-    assert f"- `kind`: {allowed_kinds}" in arbiter_text
-    assert "`principle_id` is required when `kind` is `ux`" in arbiter_text
-    assert "`ux-guidebook§<section_number>`" in arbiter_text
+    assert f"- `kind`: {allowed_kinds}" in role_text
+    assert "`principle_id` is required when `kind` is `ux`" in role_text
+    assert "`ux-guidebook§<section_number>`" in role_text
+
+
+@pytest.mark.parametrize("role", ["arbiter", "code-reviewer", "review-arbiter"])
+def test_claude_wrapper_delegates_artifact_paths_to_its_role(role):
+    wrapper = (_repo_root() / ".claude/agents" / f"{role}.md").read_text()
+    assert f".skills/quest/agents/{role}.md" in wrapper
+    assert "ARTIFACTS:" not in wrapper
+
+
+def test_arbiter_self_check_requires_shell_access() -> None:
+    arbiter_text = (_repo_root() / ".skills/quest/agents/arbiter.md").read_text()
+    checks = [line for line in arbiter_text.splitlines() if "validate-findings" in line]
+    assert len(checks) == 2
+    assert all("if you have shell access" in line.lower() for line in checks)
+    assert "orchestrator always validates" in arbiter_text
+    workflow = (_repo_root() / ".skills/quest/delegation/workflow.md").read_text()
+    for name in ("review_findings.json.next", "review_findings.retry.json.next"):
+        assert f"validate-findings --input .quest/<id>/phase_01_plan/{name}" in workflow
     assert "read rejected findings from `review_findings.json.next`" in arbiter_text
     assert "repair only the reported validation errors" in arbiter_text
     assert (
@@ -84,3 +114,49 @@ def test_arbiter_contract_documents_canonical_finding_rules() -> None:
         "--input .quest/<id>/phase_01_plan/review_findings.retry.json.next"
         in arbiter_text
     )
+
+
+@pytest.mark.parametrize("slot", ["A", "B"])
+def test_fast_review_uses_installed_findings_contract(slot: str) -> None:
+    workflow = (_repo_root() / ".skills/quest/delegation/workflow.md").read_text()
+    prompts = re.findall(r"\*\*Fast mode\*\*:.*?```(?:text)?\n(.*?)```", workflow, re.S)
+    assert len(prompts) == 2
+    prompt = next(p for p in prompts if f"You are Code Reviewer {slot}." in p)
+    assert (
+        "canonical findings schema in .skills/quest/agents/code-reviewer.md" in prompt
+    )
+    assert f"review_findings_code-reviewer-{slot.lower()}.json" in prompt
+
+
+def test_reviewer_repair_scopes_runner_and_native_outputs() -> None:
+    workflow = (_repo_root() / ".skills/quest/delegation/workflow.md").read_text()
+    retry = workflow.split("**Per-slot findings gate", 1)[1].split(
+        "**When recovery genuinely fails", 1
+    )[0]
+    assert "same reviewer" in retry
+    assert "all runner-dispatched reviewers" in retry
+    assert "--artifact-subset findings-only" in retry
+    assert 'artifact_subset="findings-only"' in retry
+
+
+@pytest.mark.parametrize("slot", ["a", "b"])
+def test_invalid_findings_retry_preserves_original_review(tmp_path, slot, ux_finding):
+    role = f"code-reviewer-{slot}"
+    paths = expected_artifacts_for_role(tmp_path, "code_review", role)
+    prepare_artifact_files(paths, quest_dir=tmp_path, role=role)
+    prose = tmp_path / "phase_03_review" / f"review_{role}.md"
+    original = b"[1] Missing keyboard focus ring.\r\n"
+    prose.write_bytes(original)
+    findings = prose.with_name(f"review_findings_{role}.json")
+    ux_finding.pop("principle_id")
+    findings.write_text(json.dumps([ux_finding]))
+    errors = validate_findings(json.loads(findings.read_text()))
+    assert any("principle_id" in error for error in errors)
+
+    retry = expected_artifacts_for_role(
+        tmp_path, "code_review", role, artifact_subset="findings-only"
+    )
+    prepare_artifact_files(retry, quest_dir=tmp_path, role=role)
+    assert set(retry) == {findings, findings.with_name(f"handoff_{role}.json")}
+    assert findings.read_bytes() == b""
+    assert prose.read_bytes() == original

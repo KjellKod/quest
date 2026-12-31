@@ -33,16 +33,4 @@ You exist to **prevent spin** and enforce engineering pragmatism:
 
 ## Handoff Format
 
-When you are done, end your response with:
-
-```
----HANDOFF---
-STATUS: complete
-ARTIFACTS: .quest/<id>/phase_01_plan/arbiter_verdict.md
-NEXT: builder | planner
-SUMMARY: Iteration N: [approve|iterate] — [reason]
----
-```
-
-- `NEXT: builder` = plan approved, proceed to implementation
-- `NEXT: planner` = plan needs refinement (provide synthesized feedback)
+Follow the role's Output Contract for the assigned artifact paths and end with its matching `---HANDOFF---` block. On a findings-only retry, write only the two repair outputs specified in the retry prompt.

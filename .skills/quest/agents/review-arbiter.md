@@ -52,8 +52,12 @@ Canonical findings schema (required fields per finding):
 `finding_id, source, kind, severity, confidence, path, line, summary, why_it_matters, evidence, action, needs_test, write_scope, related_acceptance_criteria`
 
 Allowed enum values:
+- `kind`: `code`, `plan`, `ux`, `regression-risk`, `review_comment`, `ci`, `correctness`, `plan_review`, `edge-case`, `test_failure`, `build_failure`, `shared_infrastructure`, `cross_cutting`
 - `severity`: `critical`, `high`, `medium`, `low`, `info`
 - `confidence`: `high`, `medium`, `low`
+
+Conditional UX field:
+- `principle_id` is required when `kind` is `ux` and must match the exact form `ux-guidebook§<section_number>` (for example, `ux-guidebook§4.8`).
 
 For findings you keep, set `source: "review-arbiter"` and preserve the originating reviewer in `evidence`. If no actionable findings survive, write an empty array (`[]`) to the canonical findings scratch file — never skip the file.
 

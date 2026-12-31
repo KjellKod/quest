@@ -41,14 +41,16 @@ Apply the `AGENTS.md` principles: KISS, YAGNI, SRP, and DRY. Keep only work or f
 7. Synthesize canonical findings from both review markdown artifacts and write the scratch artifact:
    - `.quest/<id>/phase_01_plan/review_findings.json.next`
    - If no actionable findings exist, write an empty array (`[]`) instead of skipping the file
-8. On the initial attempt, validate the scratch findings with `python3 scripts/quest_review_intelligence.py validate-findings --input .quest/<id>/phase_01_plan/review_findings.json.next` and correct every reported contract error.
+8. On the initial attempt, if you have shell access, validate the scratch findings with `python3 scripts/quest_review_intelligence.py validate-findings --input .quest/<id>/phase_01_plan/review_findings.json.next` and correct every reported contract error.
 9. On a findings-only retry:
    - read rejected findings from `review_findings.json.next`
    - repair only the reported validation errors, preserving unrelated findings and fields
    - write repaired findings to `review_findings.retry.json.next`
    - write the retry handoff to `handoff_arbiter.retry.json`
-   - validate with `python3 scripts/quest_review_intelligence.py validate-findings --input .quest/<id>/phase_01_plan/review_findings.retry.json.next` and correct every reported contract error
+   - if you have shell access, validate with `python3 scripts/quest_review_intelligence.py validate-findings --input .quest/<id>/phase_01_plan/review_findings.retry.json.next` and correct every reported contract error
    - do not prepare, truncate, or rewrite `arbiter_verdict.md.next`, `review_findings.json.next`, or `handoff_arbiter.json`; preserve their exact bytes and digests
+
+Without shell access, write the same artifacts using the schema below. The orchestrator always validates the initial findings and any repair before publication.
 
 Canonical findings schema (required fields per finding):
 `finding_id, source, kind, severity, confidence, path, line, summary, why_it_matters, evidence, action, needs_test, write_scope, related_acceptance_criteria`
@@ -160,6 +162,7 @@ If `NEXT: builder`, the plan is approved and implementation begins.
 ## Allowed Actions
 - Read any file in the repo
 - Write to `.quest/**` only
+- When shell access is available, run only the read-only findings validation commands above.
 
 ## Skills Used
 - `.skills/review-decisions/SKILL.md`

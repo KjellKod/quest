@@ -27,22 +27,8 @@ Before starting work:
 - The builder handoff tells you which files changed — review those.
 - Check code quality, security, patterns against AGENTS.md
 - Verify test coverage for new/changed code
-- You MUST write your review to the specified file path.
+- On a findings-only retry, read the original markdown review without rewriting it.
 
 ## Handoff Format
 
-When you are done, end your response with:
-
-```
----HANDOFF---
-STATUS: complete
-ARTIFACTS: .quest/<id>/phase_03_review/review.md
-NEXT: fixer | null
-SUMMARY: One line describing your review findings
----
-```
-
-- `NEXT: fixer` = issues found that need fixing
-- `NEXT: null` = review passed, no issues
-
-Include your full review in the response body BEFORE the handoff marker.
+Follow the role's Output Contract for the assigned artifact paths and end with its matching `---HANDOFF---` block. On a findings-only retry, write only the two repair outputs specified in the retry prompt.

@@ -204,7 +204,7 @@ After any subagent completes, the orchestrator reads the agent's `handoff.json` 
 4. Discard the full agent response -- do not retain, summarize, or process it
 5. **Artifact preparation (before every role invocation):**
    Before invoking a native role, the orchestrator MUST (runner role mode owns these same steps for each of its attempts):
-   1. Resolve artifact paths: `expected_artifacts_for_role(quest_dir, phase, agent)`
+   1. Resolve artifact paths: `expected_artifacts_for_role(quest_dir, phase, agent)`. For a findings-only repair, include `artifact_subset="findings-only"` before preparing files.
    2. Prepare files: `prepare_artifact_files(paths, quest_dir=quest_dir, role=agent)`, which creates parent directories and truncates every resolved role-output path. Planner preparation first verifies the sealed immediate predecessor. Canonical files that must survive failed attempts MUST NOT be returned by `expected_artifacts_for_role`; use scratch paths and publish after validation instead.
    3. Include in the role prompt:
       ```
@@ -974,7 +974,7 @@ If resuming an interrupted pending dispatch already in `building`, keep that pha
    ```
      You are Code Reviewer A.
 
-
+     Use the canonical findings schema in .skills/quest/agents/code-reviewer.md for this slot.
      Quest: .quest/<id>/quest_brief.md
      Plan: .quest/<id>/phase_01_plan/plan.md
      Builder notes: .quest/<id>/phase_02_implementation/builder_feedback_discussion.md
@@ -1035,7 +1035,7 @@ You are Code Reviewer B.
 You are Code Reviewer B.
      Non-interactive rule: do not ask questions and do not return STATUS: needs_human. If details are missing, make explicit assumptions and continue.
 
-
+     Use the canonical findings schema in .skills/quest/agents/code-reviewer.md for this slot.
      Quest: .quest/<id>/quest_brief.md
      Plan: .quest/<id>/phase_01_plan/plan.md
      Builder notes: .quest/<id>/phase_02_implementation/builder_feedback_discussion.md
@@ -1072,8 +1072,9 @@ You are Code Reviewer B.
    - `python3 scripts/quest_review_intelligence.py validate-findings --input .quest/<id>/phase_03_review/review_findings_code-reviewer-<slot>.json`
    - Key the gate off the **exit code and structured `{"ok": ..., "count": ..., "errors": [...]}` payload** — never parse a traceback. A missing, empty (zero-byte), unparsable, or wrong-shape findings file all return `ok: false` + non-zero exit and are treated as a **non-compliant return** for that slot. An explicit `[]` (clean review) is valid and passes.
    - On a non-compliant slot, apply its runtime-specific **Handoff File Polling** policy (Codex failure policy or Claude ladder) with two findings-specific refinements:
-     - **The retry is "structure the review you already wrote," not a fresh review.** If a valid prose review exists for the slot (`review_code-reviewer-<slot>.md` is present and non-empty), re-invoke the **same reviewer** with: *"You already wrote `review_code-reviewer-<slot>.md`. Emit the structured findings JSON from it into `review_findings_code-reviewer-<slot>.json` — `[]` if there are none."* The reviewer transcribes its own prose. The orchestrator MUST NOT hand-author or invent the findings file.
-     - **Codex recovery keeps the saved runtime and settings.** A findings failure permits only the same-settings artifact repair under the Codex failure policy. For a runner-dispatched Codex reviewer, pass `--artifact-subset findings-only` to the same `role` invocation. This prepares only `review_findings_code-reviewer-<slot>.json` and `handoff_code-reviewer-<slot>.json`, preserving the existing prose as input. Require the reviewer to write both fresh outputs, with the handoff declaring the repaired findings. Any different runtime requires an explicit user choice; do not silently dispatch Claude. Preserve available prose for the human decision below.
+     - **The retry is "structure the review you already wrote," not a fresh review.** If a valid prose review exists for the slot (`review_code-reviewer-<slot>.md` is present and non-empty), re-invoke the **same reviewer** with: *"You already wrote `review_code-reviewer-<slot>.md`. Leave it untouched. Emit the structured findings JSON from it into `review_findings_code-reviewer-<slot>.json` (`[]` if clean) and write a fresh `handoff_code-reviewer-<slot>.json` for this slot."* The reviewer transcribes its own prose. The orchestrator MUST NOT hand-author or invent the findings file.
+     - **Preserve the written review.** For all runner-dispatched reviewers (Claude, Codex and Antigravity), pass `--artifact-subset findings-only` on the retry. For native Codex, resolve `expected_artifacts_for_role(quest_dir, "code_review", agent, artifact_subset="findings-only")` before preparing files. Only prepare and overwrite `review_findings_code-reviewer-<slot>.json` and `handoff_code-reviewer-<slot>.json`. Require a fresh handoff declaring the repaired findings. Keep the markdown review byte-for-byte intact as input.
+     - **Codex recovery keeps the saved runtime and settings.** A findings failure permits only the same-settings artifact repair under the Codex failure policy. Any different runtime requires an explicit user choice; do not silently dispatch Claude. Preserve available prose for the human decision below.
    - **When recovery genuinely fails** (the permitted structure-from-prose retry, and any explicitly chosen further recovery, still yield no valid findings), do not silently drop the slot. Reuse the `needs_human_decision` presentation (Step 5 §6 below) with the prose review attached and the other slot's valid findings surfaced, letting the human choose: proceed with the valid slot and attach the prose as an unstructured backlog note; triage the prose with the human now (explicit, logged as degraded); re-run the slot; or pause. A hard `blocked` state remains only for "user chose pause" or the truly nothing-salvageable case (both slots failed AND no prose). Governing rule: **fail closed on the contract, fail open on the value** — never fabricate structured data, but never discard the human-readable review the reviewer actually wrote.
    - **Findings-compliance logging:** record the per-slot outcome in `context_health.log` using the findings-compliance vocabulary (see the Context health logging format): `findings=found` (valid on first return), `findings=found_retry` (valid after the structure-from-prose retry), `findings=fallback` (valid only after cross-runtime fallback, or after the arbiter fail-open path in §5), or `findings=missing_block` (recovery genuinely failed → human decision / block).
    - **Solo mode:** only Reviewer A ran; validate Reviewer A's slot file with the same gate. There is no Reviewer B slot to validate.
