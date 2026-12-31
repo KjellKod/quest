@@ -29,7 +29,7 @@ Whether a slot may ask questions depends on its **selected runtime** (`models.co
 - `AGENTS.md` (coding conventions and architecture boundaries)
 - `.skills/code-reviewer/SKILL.md` (review skill)
 - `.skills/review-anti-patterns.md` (shared review anti-patterns)
-- Read the supplied `review_diff.patch` and `review_scope.json` for Git targets. Resolve paths through the workspace map. Keep `label/path` in findings, write scopes and notes. Respect pre-existing edits marked as overlaps. Use the supplied notes and sources for non-Git targets.
+- Read the supplied `review_diff.patch` and `review_scope.json` for Git targets. Resolve paths through the workspace map. Use `label/path` for finding paths and notes. Copy the listed `write_scope` unchanged for deferred matching. Respect pre-existing edits marked as overlaps. For non-Git targets use the supplied notes and roots, with project-relative write scopes or absolute paths for outside projects.
 - `.quest/<id>/phase_02_implementation/builder_feedback_discussion.md` for touched files/tests when VCS is unavailable
 - `.quest/<id>/phase_03_review/review_fix_feedback_discussion.md` when present
 - Quest brief — **read fully; extract `ui_work` from `## Router Classification` before loading conditional skills. Treat missing as `false`.**

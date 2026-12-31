@@ -21,7 +21,7 @@ When running on Codex, this role is non-interactive:
 - **If the quest brief router classification has `ui_work: true`:** read `.skills/ux-context/SKILL.md` and follow its Step 1 role table — the builder row reads §2 and §3 plus the §4 subsections matching the file types you're touching (not all of §4; not the stress-test). When `ui_work_evidence` is non-empty, those files are the primary surface. If `ui_work` is absent from the brief (older brief format), default to `false` and skip ux-context loading.
 
 ## Before editing a new workspace
-Use the supplied workspace labels in notes. Before the first edit in any additional Git workspace run `python3 -I "$installation_root/scripts/quest_review_scope.py" capture --quest-dir "$quest_dir" --workspace "label=$absolute_root"` with a new unique label. Report its absolute root and touched paths. If capture fails, stop before editing that workspace. Record ordinary directory edits in notes.
+Use the supplied workspace labels in notes. For each additional Git workspace, set `workspace_label` to a new unique label and `absolute_root` to its Git root. Before editing, use the supplied absolute paths to run `python3 -I "$scope_helper" capture --quest-dir "$quest_dir" --workspace "${workspace_label:?}=$absolute_root"`. Report its absolute root and touched paths. If capture fails, stop before editing that workspace. Record ordinary directory edits in notes.
 
 ## Responsibilities
 1. Read only the approved plan copy supplied by the dispatch guard. Do not substitute the mutable `phase_01_plan/plan.md`. If approval verification fails, return blocked without editing.

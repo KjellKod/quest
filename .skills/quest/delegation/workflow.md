@@ -450,7 +450,7 @@ Before every Planner, Plan Reviewer, or Arbiter dispatch, read `.quest/<id>/stat
 1. **Update state:** `plan_iteration += 1`, `status: in_progress`, `last_role: planner_agent`
 
 1.5 **Planner startup deferred-backlog scan (exact path match):**
-   - Candidate paths come from path-like tokens in `.quest/<id>/quest_brief.md`
+   - Candidate paths come from path-like tokens in `.quest/<id>/quest_brief.md`. Include their exact project-relative paths (including subdirectory prefixes) or absolute paths for outside projects when known. Never match by suffix or by a previous quest’s temporary label.
    - Run:
      - `python3 scripts/quest_review_intelligence.py scan-backlog --jsonl .quest/backlog/deferred_findings.jsonl --paths <candidate-paths...> --output .quest/<id>/phase_01_plan/deferred_backlog_matches.json`
    - If the JSONL file is missing, treat it as empty backlog (no error).
@@ -885,6 +885,7 @@ On resume, never capture today's state as the start of already edited work. Reco
    - Run the builder from `source_workspace_root`. If this quest uses a separate worktree, source changes happen there while `.quest/<id>/...` artifacts still point at the original repo root.
    - **Artifact preparation** (per Handoff File Polling §5): Resolve and prepare `pr_description.md`, `builder_feedback_discussion.md`, and `handoff.json` in `.quest/<id>/phase_02_implementation/`.
    - Prompt: Reference file paths only, do not embed content:
+     - Capture inputs: <absolute scripts/quest_review_scope.py path as scope_helper>, <absolute quest_dir>, <workspace labels mapped to absolute roots>. Supply actual values for this dispatch.
      - Approved plan: `<absolute path returned by --approved-plan>`
      - Quest brief: `.quest/<id>/quest_brief.md`
    - Require the prompt to include:
@@ -926,7 +927,7 @@ On resume, never capture today's state as the start of already edited work. Reco
 
    - Exit 2 lists pending paths and tokens only. Investigate locally using the plan, history and actual builder/fixer actions. Include attributable work even when notes omit it. Exclude unrelated changes, including other work brought in by merges. Check overlaps, recovered starts and divergent history carefully. An overlap can include pre-existing edits in the patch. A `baseline_only` entry means an initial change disappeared with no remaining Git diff. Investigate possible lost work before continuing. Include it only when safe to share and distinguish which edits belong to this quest.
    - Resolve routine cases yourself. Group only genuinely uncertain paths in one question. Wait for an answer even with auto-approval. Never pass pending paths or contents to reviewers. Rerun the same build command with one `--include TOKEN` or `--exclude TOKEN` per pending path. Choices persist for matching changes. Reassess changes or stale answers. On errors stop dispatch and recover, never reuse previous outputs.
-   - On exit 0 use the returned absolute paths to `phase_03_review/review_diff.patch` and `review_scope.json` unchanged for both slots, arbiter and fixer. The manifest maps workspace labels to roots. Preserve `label/path` in findings, write scopes, fix notes and summaries. If sources change before adjudication, rebuild and repeat review. Never regenerate evidence for only one role.
+   - On exit 0 use the returned absolute paths to `phase_03_review/review_diff.patch` and `review_scope.json` unchanged for both slots, arbiter and fixer. The manifest maps workspace labels to roots. Use `label/path` in findings, fix notes and summaries. Copy the manifest’s `write_scope` for exact deferred matches. If sources change before adjudication, rebuild and repeat review. Never regenerate evidence for only one role.
    - Non-Git targets retain `Changed file list unavailable (no VCS)` and `Diff stats unavailable (no VCS)`. Supply labeled roots, plan and builder/fixer notes to each participant to inspect those sources directly. Omit patch paths only for all-non-Git quests.
    - For auto mode use aggregate `file_count` and `loc` against both thresholds. Use fast only when both are within limits. Use full for mixed, non-Git, binary or baseline-only changes. Keep the existing repeat review coverage.
 
@@ -961,8 +962,9 @@ On resume, never capture today's state as the start of already edited work. Reco
      Builder notes: .quest/<id>/phase_02_implementation/builder_feedback_discussion.md
 
      Git evidence: <absolute review_diff.patch> and <absolute review_scope.json>
+     Non-Git targets: <each label, absolute root, touched paths and absolute builder/fixer notes paths, or none>
 
-     Review the shared patch and listed files. Keep workspace labels on paths.
+     Review the shared patch and listed files. Use labeled finding paths and the listed `write_scope`.
      For each target without Git, review the implementation directly using the plan, builder notes, optional fix notes, and the source files themselves. Do NOT assume git metadata exists.
 
      Artifact files have been prepared for you. Overwrite these files directly:
@@ -984,8 +986,9 @@ On resume, never capture today's state as the start of already edited work. Reco
      Builder notes: .quest/<id>/phase_02_implementation/builder_feedback_discussion.md
 
      Git evidence: <absolute review_diff.patch> and <absolute review_scope.json>
+     Non-Git targets: <each label, absolute root, touched paths and absolute builder/fixer notes paths, or none>
 
-     Review the shared patch and listed files. Keep workspace labels on paths.
+     Review the shared patch and listed files. Use labeled finding paths and the listed `write_scope`.
      For each target without Git, review the implementation directly using the plan, builder notes, optional fix notes, and the source files themselves.
      List up to 5 issues, highest severity first.
 
@@ -1017,8 +1020,9 @@ You are Code Reviewer B.
      Builder notes: .quest/<id>/phase_02_implementation/builder_feedback_discussion.md
 
      Git evidence: <absolute review_diff.patch> and <absolute review_scope.json>
+     Non-Git targets: <each label, absolute root, touched paths and absolute builder/fixer notes paths, or none>
 
-     Review the shared patch and listed files. Keep workspace labels on paths.
+     Review the shared patch and listed files. Use labeled finding paths and the listed `write_scope`.
      For each target without Git, review the implementation directly using the plan, builder notes, optional fix notes, and the source files themselves. Do NOT modify any source code.
 
      Write ONLY to these review artifact files:
@@ -1043,8 +1047,9 @@ You are Code Reviewer B.
      Builder notes: .quest/<id>/phase_02_implementation/builder_feedback_discussion.md
 
      Git evidence: <absolute review_diff.patch> and <absolute review_scope.json>
+     Non-Git targets: <each label, absolute root, touched paths and absolute builder/fixer notes paths, or none>
 
-     Review the shared patch and listed files. Keep workspace labels on paths.
+     Review the shared patch and listed files. Use labeled finding paths and the listed `write_scope`.
      For each target without Git, review the implementation directly using the plan, builder notes, optional fix notes, and the source files themselves. Do NOT modify any source code.
      List up to 5 issues, highest severity first.
 
@@ -1109,7 +1114,8 @@ You are Code Reviewer B.
        Reviewer A findings: .quest/<id>/phase_03_review/review_findings_code-reviewer-a.json
        Reviewer B findings: .quest/<id>/phase_03_review/review_findings_code-reviewer-b.json
        Git evidence: <absolute review_diff.patch> and <absolute review_scope.json>
-       Keep workspace labels on paths. Inspect non-Git targets directly using the same notes.
+       Non-Git targets: <each label, absolute root, touched paths and absolute builder/fixer notes paths, or none>
+       Use labeled finding paths and the listed `write_scope`. Inspect non-Git targets directly using the same notes.
 
        Artifact files have been prepared for you. Overwrite these files directly:
        - .quest/<id>/phase_03_review/review_arbiter_verdict.md.next
@@ -1182,10 +1188,12 @@ You are Code Reviewer B.
    - If fixer model is Claude, invoke through the Quest Claude runner under either orchestrator.
    - Run the fixer from `source_workspace_root`. If this quest uses a separate worktree, source fixes happen there while `.quest/<id>/...` artifacts remain in the original repo root.
    - Prompt: Reference file paths only, do not embed content:
+     - Capture inputs: <absolute scripts/quest_review_scope.py path as scope_helper>, <absolute quest_dir>, <workspace labels mapped to absolute roots>. Supply actual values for this dispatch.
      - Code review A: `.quest/<id>/phase_03_review/review_code-reviewer-a.md`
      - Code review B: `.quest/<id>/phase_03_review/review_code-reviewer-b.md`
      - Decisions backlog: `.quest/<id>/phase_03_review/review_backlog.json`
-     - Git evidence: <absolute review_diff.patch> and <absolute review_scope.json> from this review. Resolve labeled paths with that manifest. For non-Git targets use the same notes and roots.
+     - Git evidence: <absolute review_diff.patch> and <absolute review_scope.json> from this review. Resolve labeled paths with that manifest.
+     - Non-Git targets: <each label, absolute root, touched paths and absolute builder/fixer notes paths, or none>
      - Capture any newly added workspace before editing it as in Step 4.
      - Quest brief: `.quest/<id>/quest_brief.md`
      - Plan: `.quest/<id>/phase_01_plan/plan.md`
@@ -1254,8 +1262,8 @@ You are Code Reviewer B.
 4. **Show summary** (before archiving — quest directory still exists):
     - Quest ID
     - Files changed
-      - If `vcs_available == true`: report the final reviewed `review_scope.json` workspace-qualified paths, aggregate file count and LOC, plus `state.json` artifact paths
-      - If `vcs_available == false`: report `Changed source file list unavailable (no VCS)` and still list quest artifact paths from the handoff files/state
+      - If any target uses Git, report the final reviewed `review_scope.json` workspace-qualified paths, aggregate file count and LOC, even when the owner has no Git.
+      - Also summarize each non-Git target from notes. Use `Changed source file list unavailable (no VCS)` only for targets without a known list. Always list quest artifact paths from the handoffs and state.
     - Total iterations (plan + fix, from `state.json`)
     - Parallel execution stats (read from `.quest/<id>/logs/parallelism.log` if it exists — show each line)
     - Location of artifacts (will be archived to `.quest/archive/<id>/`)
@@ -1353,7 +1361,7 @@ You are Code Reviewer B.
 
 8. **Next steps suggestion:**
     ```
-    If vcs_available: Consult the reviewed patch and file list before staging changes in each workspace.
+    For each Git target: Consult the reviewed patch and file list before staging changes in each workspace.
     If no VCS: Review files directly and initialize git only if you want versioned follow-up work
     ```
     - **Draft PR:** use `.skills/pr-assistant/SKILL.md` (preserve any existing bot-managed PR sections when editing PR body)

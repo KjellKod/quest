@@ -9,6 +9,8 @@ from pathlib import Path
 
 import pytest
 
+from quest_runtime.review_intelligence import scan_deferred_backlog
+
 HELPER = Path("scripts/quest_review_scope.py")
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -80,7 +82,18 @@ def test_installed_review_combines_two_roots_and_late_worktree(
     )
     assert len(prompts) == 5  # Both slots, full and fast, plus the arbiter.
     fixer = review.split("**Invoke Fixer**")[1].split("**Artifact preparation**")[0]
+    builder = (
+        workflow.split("**Invoke Builder**")[1]
+        .split("Prompt:", 1)[1]
+        .split("**Atomic transition:**", 1)[0]
+    )
+    for prompt in (builder, fixer):
+        assert all(
+            key in prompt
+            for key in ("quest_review_scope.py", "quest_dir", "workspace labels")
+        )
     for prompt in [*prompts, fixer]:
+        assert "Non-Git targets:" in prompt
         assert "review_diff.patch" in prompt and "review_scope.json" in prompt
         assert "git diff" not in prompt
     a = repo(tmp_path / "first project")
@@ -247,3 +260,43 @@ def test_invalid_saved_answer_never_shares_an_excluded_file(quest, tmp_path):
     saved.write_text(json.dumps({token: "false"}))
     invoke(quest, "build", w, code=1)
     assert not list(quest.rglob("*.patch"))
+
+
+def test_submodule_pointer_change_requires_new_scope_decision(quest, tmp_path):
+    root = repo(tmp_path / "project")
+    sub = repo(root / "module")
+    git(root, "add", "module")
+    git(root, "commit", "-qm", "add module")
+    w = f"app={root}"
+    invoke(quest, "capture", w)
+    for value in ("first", "second"):
+        (sub / "same").write_text(value)
+        git(sub, "commit", "-qam", value)
+        scan = invoke(quest, "build", w, code=2)
+        assert [f["path"] for f in scan["pending"]] == ["app/module"]
+        result = invoke(quest, "build", w, options=decisions(scan))
+        assert git(sub, "rev-parse", "HEAD") in Path(result["patch"]).read_text()
+
+
+def test_deferred_scan_keeps_brief_paths_distinct_from_review_labels(tmp_path):
+    owner = repo(tmp_path / "project")
+    q = owner / ".quest/example"
+    q.mkdir(parents=True)
+    nested = repo(owner / "backend")
+    roots = [f"main={owner}", f"service={nested}"]
+    invoke(q, "capture", *roots)
+    for root in (owner, nested):
+        (root / "same").write_text("edit\n")
+    scan = invoke(q, "build", *roots, code=2)
+    result = invoke(q, "build", *roots, options=decisions(scan))
+    files = json.loads(Path(result["manifest"]).read_text())["files"]
+    backlog = q / "backlog.jsonl"
+    backlog.write_text(
+        "".join(
+            json.dumps({"path": f["path"], "write_scope": f["write_scope"]}) + "\n"
+            for f in files
+        )
+    )
+    for brief_path, label in [("same", "main"), ("backend/same", "service")]:
+        (match,) = scan_deferred_backlog(backlog, {brief_path})
+        assert match["path"] == label + "/same"

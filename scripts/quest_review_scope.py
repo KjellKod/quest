@@ -16,7 +16,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from quest_runtime.layout import quest_owner, role_installation
+from quest_runtime.layout import quest_owner, role_installation, source_workspace
 
 
 def git(root: Path, *args: str, data: bytes = b"", **extra: str) -> bytes:
@@ -52,6 +52,8 @@ def fingerprint(path: Path) -> str:
     if stat.S_ISLNK(mode):
         return "link:" + digest(os.fsencode(os.readlink(path)))
     if stat.S_ISDIR(mode):
+        if (path / ".git").exists():
+            return "gitlink:" + head(path)
         return "deleted"
     if not stat.S_ISREG(mode):
         raise ValueError(f"Cannot review special file {path}")
@@ -253,6 +255,13 @@ def build(
         print(json.dumps({"pending": pending}))
         return 2
 
+    # Labels disambiguate this round. Deferred scans use stable brief paths.
+    quest = folder.parent
+    state = quest / "state.json"
+    primary = source_workspace(
+        quest, json.loads(state.read_text()) if state.exists() else {}
+    )
+    owner = quest_owner(quest)
     sections = []
     files = []
     loc, binary = 0, False
@@ -260,7 +269,14 @@ def build(
         selected = {k: v for k, v in found.items() if saved[v.token]}
         content, count, has_binary = render(roots[label], base, selected)
         sections.append(f"\n### Workspace: {label}\n".encode() + content)
-        files.extend(asdict(f) for f in selected.values())
+        root = roots[label]
+        for name, change in selected.items():
+            path = root / name
+            if path.is_relative_to(primary):
+                path = path.relative_to(primary)
+            elif path.is_relative_to(owner):
+                path = path.relative_to(owner)
+            files.append({**asdict(change), "write_scope": [str(path)]})
         loc += count
         binary |= has_binary
     for label, root in roots.items():

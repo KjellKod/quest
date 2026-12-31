@@ -23,14 +23,14 @@ When running on Codex, this role is non-interactive:
 - Code review artifacts (issues to fix):
   - `.quest/<id>/phase_03_review/review_code-reviewer-a.md`
   - `.quest/<id>/phase_03_review/review_code-reviewer-b.md`
-- Read the supplied `review_diff.patch` and `review_scope.json` for Git targets. Resolve paths through the workspace map. Keep `label/path` in findings, write scopes and notes. Respect pre-existing edits marked as overlaps. Use the supplied notes and sources for non-Git targets.
+- Read the supplied `review_diff.patch` and `review_scope.json` for Git targets. Resolve paths through the workspace map. Use `label/path` for finding paths and notes. Copy the listed `write_scope` unchanged for deferred matching. Respect pre-existing edits marked as overlaps. For non-Git targets use the supplied notes and roots, with project-relative write scopes or absolute paths for outside projects.
 - `.quest/<id>/phase_02_implementation/builder_feedback_discussion.md` for touched files/tests when VCS is unavailable
 - **UX context — gated on `ui_work` from the brief's `## Router Classification` AND on the presence of UX-tagged findings in the review artifacts:**
   - If `ui_work: true` AND findings include `kind: "ux"` items: load `.skills/ux-context/SKILL.md` and its resources. Cite the principle by section ID (e.g. `ux-guidebook§4.7`) in the commit message and fix discussion.
   - If `ui_work: false` or absent from the brief (older format), or if no UX-tagged findings exist: skip ux-context.
 
 ## Before editing a new workspace
-Use the supplied workspace labels in notes. Before the first edit in any additional Git workspace run `python3 -I "$installation_root/scripts/quest_review_scope.py" capture --quest-dir "$quest_dir" --workspace "label=$absolute_root"` with a new unique label. Report its absolute root and touched paths. If capture fails, stop before editing that workspace. Record ordinary directory edits in notes.
+Use the supplied workspace labels in notes. For each additional Git workspace, set `workspace_label` to a new unique label and `absolute_root` to its Git root. Before editing, use the supplied absolute paths to run `python3 -I "$scope_helper" capture --quest-dir "$quest_dir" --workspace "${workspace_label:?}=$absolute_root"`. Report its absolute root and touched paths. If capture fails, stop before editing that workspace. Record ordinary directory edits in notes.
 
 ## Responsibilities
 1. Read the code review notes
