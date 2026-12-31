@@ -1,0 +1,24 @@
+tests/integration/test_quest_effort_install.py
+  s_a2468c9d13cefa::t_263ad997d46ef4 371
+tests/integration/conftest.py
+  s_a2468c9d13cefa::t_263ad997d46ef4 23-27
+tests/integration/test_quest_layouts.py
+  s_a2468c9d13cefa::t_c7a7d6fafd9bd3 9,772-773,777-781,783-786
+  s_a2468c9d13cefa::t_a2c63683414e0f 11,774-776,782
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "868a94fe893746a252b6a668156267bc8b69e70c",
+  "prompts": {},
+  "sessions": {
+    "s_a2468c9d13cefa": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c84c-a747-7543-901c-bc802a2b6a49",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "KjellKod <kjell.hedstrom@gmail.com>"
+    }
+  }
+}
