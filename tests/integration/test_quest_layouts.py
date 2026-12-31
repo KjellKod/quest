@@ -261,8 +261,24 @@ def test_plan_edit_blocks_approval_or_build_transition(tmp_path, approval_record
     assert answer_build(scripts, q, "approve", "automation").returncode != 0
 
 
+def assert_installed_review_contract(installation: Path) -> None:
+    for role in ("arbiter", "code-reviewer", "review-arbiter"):
+        instructions = Path(".skills/quest/agents") / f"{role}.md"
+        assert (installation / instructions).read_bytes() == (
+            ROOT / instructions
+        ).read_bytes()
+        wrapper = installation / ".claude/agents" / f"{role}.md"
+        assert (
+            wrapper.read_bytes()
+            == (ROOT / ".claude/agents" / wrapper.name).read_bytes()
+        )
+        assert str(instructions) in wrapper.read_text()
+    workflow = Path(".skills/quest/delegation/workflow.md")
+    assert (installation / workflow).read_bytes() == (ROOT / workflow).read_bytes()
+
+
 @pytest.mark.parametrize(
-    "installed_candidate", ["d99e7b8", "c3c5ff3", "1.13.1"], indirect=True
+    "installed_candidate", ["bd04d7a", "d99e7b8", "c3c5ff3", "1.13.1"], indirect=True
 )
 def test_direct_upgrade_requires_legacy_approval_and_preserves_completed_build(
     installed_candidate, tmp_path
@@ -310,6 +326,7 @@ def test_direct_upgrade_requires_legacy_approval_and_preserves_completed_build(
         else:
             assert EFFORT_PROMPT not in upgraded.stdout
             assert allowlist_path.read_bytes() == allowlist
+        assert_installed_review_contract(owner)
         for q, _, config in saved:
             assert (q / "state.json").read_bytes() == state_before[q]
             assert (q / "orchestration.json").read_bytes() == config
@@ -570,7 +587,8 @@ def test_installed_full_and_solo_follow_one_owner_across_targets(
                 },
             )
         scripts = owner / "scripts"
-        for role in ("planner", "builder", "code-reviewer"):
+        assert_installed_review_contract(owner)
+        for role in ("planner", "builder"):
             assert (owner / ".claude/agents" / f"{role}.md").is_file()
             assert (owner / ".skills/quest/agents" / f"{role}.md").is_file()
         startup = run(
