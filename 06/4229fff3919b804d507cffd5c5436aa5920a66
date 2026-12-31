@@ -1,0 +1,40 @@
+tests/unit/test_build_approval.py
+  s_90f6adcabe946c::t_22839815bd802d 608,610,621
+  s_90f6adcabe946c::t_03d0a154669dc8 333-339,590-607,609,611-620,622-667
+.skills/quest/delegation/workflow.md
+  s_a2468c9d13cefa::t_d05985c5847bf5 719
+.ai/quest.md
+  s_a2468c9d13cefa::t_d05985c5847bf5 75-76
+scripts/quest_runtime/build_approval.py
+  s_a2468c9d13cefa::t_d05985c5847bf5 54-63
+  s_a2468c9d13cefa::t_372c60f326ff79 64-68
+scripts/quest_runtime/codex_runner.py
+  s_a2468c9d13cefa::t_d05985c5847bf5 844-845
+scripts/quest_runtime/state.py
+  s_a2468c9d13cefa::t_d05985c5847bf5 192-195,356
+  s_a2468c9d13cefa::t_bb7993b6d84c65 357,370
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "064229fff3919b804d507cffd5c5436aa5920a66",
+  "prompts": {},
+  "sessions": {
+    "s_90f6adcabe946c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "01a2c84c-a747-7543-901c-bc802a2b6a49",
+        "model": "unknown"
+      },
+      "human_author": "KjellKod <kjell.hedstrom@gmail.com>"
+    },
+    "s_a2468c9d13cefa": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c84c-a747-7543-901c-bc802a2b6a49",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "KjellKod <kjell.hedstrom@gmail.com>"
+    }
+  }
+}
