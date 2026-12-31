@@ -203,7 +203,7 @@ The allowlist (`.ai/allowlist.json`) controls gates:
 }
 ```
 
-You decide when to proceed from planning to building, when to approve fixes, and when to commit and push.
+You decide when to proceed from planning to building, when to approve fixes, and when to commit and push. A clear Build choice approves the fixed plan shown in the summary once. Walkthrough and Sharpen completion do not grant consent. Refusal or uncertainty survives resume and overrides automatic Build. Quest checks the plan's iteration and digest at approval, transition and every dispatch. Any changed plan must return through review and explicit approval. Older runs lacking approval evidence ask once before pending Build; completed builder work is preserved.
 
 ### Where You Spend Your Time
 

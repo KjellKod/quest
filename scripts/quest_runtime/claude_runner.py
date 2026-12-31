@@ -24,6 +24,11 @@ from quest_runtime.artifacts import (
     check_artifact_paths,
     prepare_artifact_files,
 )
+from quest_runtime.build_approval import (
+    BuildApprovalError,
+    approved_plan,
+    builder_plan_instruction,
+)
 from quest_runtime.orchestration import runtime_for_model
 from quest_runtime.plan_iterations import PlanIterationError
 from quest_runtime.state import StateError, utc_now_iso
@@ -758,6 +763,26 @@ def run_claude_role(
         resolved_artifact_paths,
         workspace_root,
     )
+    if agent == "builder":
+        try:
+            plan = approved_plan(resolved_quest_dir, dispatch=True)
+            original_prompt = resolved_prompt_file.read_text(encoding="utf-8")
+            bound_prompt = resolved_quest_dir / "logs" / "builder_approved_prompt.txt"
+            bound_prompt.parent.mkdir(parents=True, exist_ok=True)
+            bound_prompt.write_text(
+                builder_plan_instruction(plan) + original_prompt, encoding="utf-8"
+            )
+            resolved_prompt_file = bound_prompt
+        except (BuildApprovalError, StateError, OSError) as exc:
+            return RunResult(
+                exit_code=1,
+                handoff_state="missing",
+                result_kind="precondition_failed",
+                source=None,
+                stdout="",
+                stderr=str(exc),
+                **requested,
+            )
     # NEVER truncate artifacts on a resume: the parked agent may have written
     # them before asking its question, and quest_claude_bg_run.py's resume mode
     # deliberately preserves --wait-for files ("the resumed agent will not
@@ -896,6 +921,19 @@ def run_claude_role(
             stderr=str(exc),
             **requested,
         )
+    if agent == "builder":
+        try:
+            approved_plan(resolved_quest_dir, dispatch=True)
+        except (BuildApprovalError, StateError) as exc:
+            return RunResult(
+                exit_code=1,
+                handoff_state="missing",
+                result_kind="precondition_failed",
+                source=None,
+                stdout="",
+                stderr=str(exc),
+                **requested,
+            )
     try:
         process = subprocess.Popen(
             cmd,

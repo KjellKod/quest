@@ -1,8 +1,10 @@
 """Shared real installer fixture with a local upstream."""
 
+import io
 import os
 import shutil
 import subprocess
+import tarfile
 from pathlib import Path
 
 import pytest
@@ -11,11 +13,19 @@ ROOT = Path(__file__).resolve().parents[2]
 InstalledCandidate = tuple[Path, dict[str, str], list[str]]
 
 
-@pytest.fixture
-def installed_candidate(tmp_path: Path) -> InstalledCandidate:
-    """Run the real installer, replacing only remote git/curl boundaries."""
-    snapshot = tmp_path / "candidate snapshot"
-    snapshot.mkdir()
+def stage_distribution(snapshot: Path, revision: str | None = None) -> None:
+    """Stage current files or a real historical distribution for the installer."""
+    if revision is not None:
+        archive = subprocess.run(
+            ["git", "archive", revision], cwd=ROOT, capture_output=True, check=True
+        )
+        with tarfile.open(fileobj=io.BytesIO(archive.stdout)) as files:
+            if hasattr(tarfile, "data_filter"):
+                files.extractall(snapshot, filter="data")
+            else:
+                # Only trusted repository archives reach this compatibility path.
+                files.extractall(snapshot)
+        return
     entries = (ROOT / ".quest-manifest").read_text().splitlines()
     for entry in entries:
         source = ROOT / entry
@@ -25,6 +35,16 @@ def installed_candidate(tmp_path: Path) -> InstalledCandidate:
             shutil.copy2(source, dest)
     shutil.copy2(ROOT / ".quest-manifest", snapshot / ".quest-manifest")
     shutil.copy2(ROOT / "scripts/quest_installer.sh", snapshot / "scripts")
+
+
+@pytest.fixture
+def installed_candidate(
+    tmp_path: Path, request: pytest.FixtureRequest
+) -> InstalledCandidate:
+    """Run the real installer, replacing only remote git/curl boundaries."""
+    snapshot = tmp_path / "candidate snapshot"
+    snapshot.mkdir()
+    stage_distribution(snapshot, getattr(request, "param", None))
     revision = "a" * 40
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
@@ -62,7 +82,7 @@ def installed_candidate(tmp_path: Path) -> InstalledCandidate:
     }
     command = [
         "bash",
-        str(ROOT / "scripts/quest_installer.sh"),
+        str(snapshot / "scripts/quest_installer.sh"),
         "--force",
         "--skip-self-update",
         "--branch",

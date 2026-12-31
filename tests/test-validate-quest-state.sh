@@ -125,7 +125,7 @@ PY
 test_supported_human_replan_edges_require_current_feedback() {
   local phase mode tmpdir output rc
   for mode in workflow solo; do
-    for phase in plan_reviewed presenting presentation_complete; do
+    for phase in plan_reviewed presenting presentation_complete building; do
       tmpdir=$(mktemp -d)
       write_current_replan "$tmpdir" "$phase" "$mode"
       output=$(bash "$SCRIPT" "$tmpdir" plan 2>&1)
@@ -137,6 +137,18 @@ test_supported_human_replan_edges_require_current_feedback() {
       fi
     done
   done
+}
+
+test_completed_builder_cannot_return_to_plan() {
+  local tmpdir output rc
+  tmpdir=$(mktemp -d)
+  write_current_replan "$tmpdir" building workflow
+  mkdir -p "$tmpdir/phase_02_implementation"
+  printf '%s\n' '{"status":"complete","next":"code_review"}' > "$tmpdir/phase_02_implementation/handoff.json"
+  output=$(bash "$SCRIPT" "$tmpdir" plan 2>&1)
+  rc=$?
+  rm -rf "$tmpdir"
+  [ "$rc" -eq 1 ] && echo "$output" | grep -q "builder_already_complete"
 }
 
 test_human_replan_rejects_stale_feedback() {
@@ -392,6 +404,13 @@ test_plan_reviewed_to_building_rejected() {
   [ "$rc" -eq 1 ] && echo "$output" | grep -q "\[FAIL\]" && echo "$output" | grep -q "Invalid transition"
 }
 
+record_build_approval() {
+  local dir="$1"
+  printf 'Reviewed scope.\n' > "$dir/phase_01_plan/plan.md"
+  python3 "$REPO_ROOT/scripts/quest_state.py" --quest-dir "$dir" --prepare-build-approval --expect-phase presentation_complete >/dev/null || return 1
+  python3 "$REPO_ROOT/scripts/quest_state.py" --quest-dir "$dir" --record-build-answer approve --source build_gate --expect-phase presentation_complete >/dev/null
+}
+
 test_presentation_complete_to_building_arbiter_approved() {
   local tmpdir
   tmpdir=$(mktemp -d)
@@ -399,6 +418,7 @@ test_presentation_complete_to_building_arbiter_approved() {
   mkdir -p "$tmpdir/phase_01_plan"
   touch "$tmpdir/phase_01_plan/plan.md"
   echo '{"status":"complete","next":"builder","summary":"approved"}' > "$tmpdir/phase_01_plan/handoff_arbiter.json"
+  record_build_approval "$tmpdir" || return 1
   local output
   output=$(bash "$SCRIPT" "$tmpdir" "building" 2>&1)
   local rc=$?
@@ -1256,6 +1276,7 @@ test_valid_presentation_complete_to_building() {
   mkdir -p "$tmpdir/phase_01_plan"
   touch "$tmpdir/phase_01_plan/plan.md"
   echo '{"status":"complete","next":"builder","summary":"approved"}' > "$tmpdir/phase_01_plan/handoff_arbiter.json"
+  record_build_approval "$tmpdir" || return 1
   local output
   output=$(bash "$SCRIPT" "$tmpdir" "building" 2>&1)
   local rc=$?
@@ -1699,6 +1720,7 @@ echo ""
 run_test test_missing_state_json
 run_test test_invalid_json
 run_test test_supported_human_replan_edges_require_current_feedback
+run_test test_completed_builder_cannot_return_to_plan
 run_test test_human_replan_rejects_stale_feedback
 run_test test_revised_build_rejects_stale_approval_artifacts
 run_test test_valid_plan_to_plan_reviewed

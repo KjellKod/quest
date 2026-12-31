@@ -368,6 +368,7 @@ def run_interactive_installer(
     responses = {
         "Would you like to view .ai/quest.md now?": "n\n",
         "Register Codex MCP server?": "n\n",
+        "Install Codex CLI?": "n\n",
         "Update installer now?": "y\n",
         EFFORT_PROMPT: answer,
         "Create a new branch for Quest changes?": "n\n",

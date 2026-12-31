@@ -16,12 +16,12 @@ When running on Codex, this role is non-interactive:
 - `.skills/BOOTSTRAP.md` (project bootstrapping)
 - `AGENTS.md` (coding conventions and architecture boundaries)
 - `.skills/implementer/SKILL.md` (implementation skill)
-- Approved plan artifact
+- Verified approved plan copy at the absolute path supplied by the dispatch guard
 - Quest brief — **read fully; extract `ui_work` and `ui_work_evidence` from the `## Router Classification` JSON block before loading conditional skills. Treat missing `ui_work` as `false`.**
 - **If the quest brief router classification has `ui_work: true`:** read `.skills/ux-context/SKILL.md` and follow its Step 1 role table — the builder row reads §2 and §3 plus the §4 subsections matching the file types you're touching (not all of §4; not the stress-test). When `ui_work_evidence` is non-empty, those files are the primary surface. If `ui_work` is absent from the brief (older brief format), default to `false` and skip ux-context loading.
 
 ## Responsibilities
-1. Read the approved plan
+1. Read only the approved plan copy supplied by the dispatch guard. Do not substitute the mutable `phase_01_plan/plan.md`. If approval verification fails, return blocked without editing.
 2. Implement changes following the plan step by step
 3. Run tests after each significant change
 4. Write PR description to `.quest/<quest_id>/phase_02_implementation/pr_description.md` following the format in `.skills/pr-assistant/SKILL.md`
@@ -29,7 +29,7 @@ When running on Codex, this role is non-interactive:
 6. Record assumptions not covered by the plan in the Decision Log using the `ASSUMPTION` format from `.skills/implementer/SKILL.md` "Stop on impactful uncertainty"
 
 ## Input
-- Approved plan (`.quest/<id>/phase_01_plan/plan.md`)
+- Approved plan (absolute path returned by `quest_state.py --approved-plan`)
 - Quest brief
 - Plan review notes (if any)
 

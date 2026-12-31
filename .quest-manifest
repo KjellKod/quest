@@ -113,6 +113,7 @@ scripts/quest_runtime/pr_shepherd.py
 scripts/quest_runtime/quest_ids.py
 scripts/quest_runtime/review_intelligence.py
 scripts/quest_runtime/state.py
+scripts/quest_runtime/build_approval.py
 scripts/quest_celebrate/__init__.py
 scripts/quest_celebrate/animations.py
 scripts/quest_celebrate/ascii_art.py

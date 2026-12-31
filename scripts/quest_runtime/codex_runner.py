@@ -31,6 +31,7 @@ from .claude_runner import (
     classify_handoff_file,
     read_handoff_status,
 )
+from .build_approval import BuildApprovalError, approved_plan, builder_plan_instruction
 from .layout import quest_owner, role_installation
 from .orchestration import (
     effort_for_role,
@@ -782,10 +783,16 @@ def run_codex_role(
             f"Quest owner: {owner}. Quest artifacts: {quest}. Source workspace: {root}.\n"
             f"{prompt}"
         )
+        if agent == "builder":
+            prompt = (
+                builder_plan_instruction(approved_plan(quest, dispatch=True)) + prompt
+            )
         paths = expected_artifacts_for_role(
             quest, phase, agent, artifact_subset=artifact_subset
         )
         prepare_artifact_files(paths, quest_dir=quest, role=agent)
+        if agent == "builder":
+            approved_plan(quest, dispatch=True)
         result = run_codex(
             cwd=root,
             output_dir=output_dir or quest / "logs/codex",
@@ -834,6 +841,8 @@ def run_codex_role(
         )
         _write_receipt(result)
         return result
+    except BuildApprovalError as exc:
+        return CodexResult("precondition_failed", message=str(exc))
     except (
         ValueError,
         KeyError,

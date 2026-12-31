@@ -25,6 +25,9 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
+        with:
+          # Installer regressions exercise real pre-batch and legacy revisions.
+          fetch-depth: 0
 
       - name: Check for tests
         id: check-tests

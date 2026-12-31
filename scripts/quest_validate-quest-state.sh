@@ -278,6 +278,7 @@ validate_transition() {
     "plan_reviewed->plan") valid=true ;;
     "presenting->plan") valid=true ;;
     "presentation_complete->plan") valid=true ;;
+    "building->plan") valid=true ;;
     "plan_reviewed->presenting") valid=true ;;
     "presenting->presentation_complete") valid=true ;;
     "presentation_complete->building") valid=true ;;
@@ -669,6 +670,12 @@ validate_semantic_content() {
       fi
       ;;
     "presentation_complete->building")
+      local approval_output
+      if approval_output=$(python3 "$(dirname "${BASH_SOURCE[0]}")/quest_state.py" --quest-dir "$quest_dir" --approved-plan 2>&1); then
+        pass "Build approval matches the reviewed plan"
+      else
+        fail "Build approval invalid: $approval_output"
+      fi
       if [ "$QUEST_MODE" = "solo" ]; then
         local reviewer_a_file="$quest_dir/phase_01_plan/handoff_plan-reviewer-a.json"
         if [ ! -f "$reviewer_a_file" ]; then
@@ -982,7 +989,7 @@ main() {
     validate_artifacts "$quest_dir" "$CURRENT_PHASE" "$target_phase"
     validate_semantic_content "$quest_dir" "$CURRENT_PHASE" "$target_phase"
     case "$CURRENT_PHASE->$target_phase" in
-      "plan_reviewed->plan"|"presenting->plan"|"presentation_complete->plan")
+      "plan_reviewed->plan"|"presenting->plan"|"presentation_complete->plan"|"building->plan")
         validate_human_replan "$quest_dir" "$CURRENT_PHASE"
         ;;
       "plan->plan")

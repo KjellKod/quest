@@ -3085,11 +3085,12 @@ scenarios = (
     ("sharpen", "presenting"),
     ("build_gate", "presentation_complete"),
     ("resume_instruction", "plan_reviewed"),
+    ("resume_instruction", "building"),
 )
 for mode in ("workflow", "solo"):
   for source, phase in scenarios:
     context = f"mode={mode}, source={source}, phase={phase}"
-    quest_dir = root / mode / source
+    quest_dir = root / mode / source / phase
     plan_dir = quest_dir / "phase_01_plan"
     plan_dir.mkdir(parents=True)
     write_json(
@@ -3298,6 +3299,9 @@ print("SUMMARY: planner dispatched after stale resume")
         "--expect-phase",
         "presenting",
     )
+    run(sys.executable, state_cli, "--quest-dir", quest_dir,
+        "--record-build-answer", "approve", "--source", "build_gate",
+        "--expect-phase", "presentation_complete")
     approved_state = json.loads((quest_dir / "state.json").read_text())
     malformed_state = {**approved_state, "user_replan": "malformed"}
     write_json(quest_dir / "state.json", malformed_state)
