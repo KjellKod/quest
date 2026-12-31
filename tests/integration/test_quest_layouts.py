@@ -6,7 +6,9 @@ import os
 import shutil
 import subprocess
 import sys
+import tarfile
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -767,3 +769,18 @@ def test_chooser_allows_omitted_model_overrides(tmp_path, has_settings):
     assert (
         json.loads((q / "orchestration.json").read_text())["models"] == DEFAULT_MODELS
     )
+
+
+def test_historical_distribution_supports_python_without_tar_filters(
+    tmp_path, monkeypatch
+):
+    extractall = tarfile.TarFile.extractall
+
+    def legacy_extractall(archive, path):
+        return extractall(archive, path)
+
+    monkeypatch.setattr("conftest.tarfile", SimpleNamespace(open=tarfile.open))
+    monkeypatch.setattr(tarfile.TarFile, "extractall", legacy_extractall)
+    stage_distribution(tmp_path, "1.13.1")
+    assert (tmp_path / ".quest-manifest").is_file()
+    assert (tmp_path / "scripts/quest_installer.sh").is_file()

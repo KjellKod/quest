@@ -20,7 +20,11 @@ def stage_distribution(snapshot: Path, revision: str | None = None) -> None:
             ["git", "archive", revision], cwd=ROOT, capture_output=True, check=True
         )
         with tarfile.open(fileobj=io.BytesIO(archive.stdout)) as files:
-            files.extractall(snapshot, filter="data")
+            if hasattr(tarfile, "data_filter"):
+                files.extractall(snapshot, filter="data")
+            else:
+                # Only trusted repository archives reach this compatibility path.
+                files.extractall(snapshot)
         return
     entries = (ROOT / ".quest-manifest").read_text().splitlines()
     for entry in entries:
