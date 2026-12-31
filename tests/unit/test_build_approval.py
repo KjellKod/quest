@@ -330,6 +330,13 @@ def test_missing_or_refused_approval_blocks_builder_before_artifact_cleanup_or_m
         )
     assert result.result_kind == "precondition_failed"
     assert output.read_text() == "Saved work.\n"
+    if host == "codex":
+        category = {
+            "missing": "approval_missing",
+            "refuse": "approval_required",
+            "changed": "live_plan_changed",
+        }[consent]
+        assert result.message == f"build_approval_error[{category}]"
 
 
 def test_both_runners_receive_same_frozen_plan_and_retry_rechecks_live_plan(
@@ -580,3 +587,81 @@ def test_locked_replan_transition_preserves_builder_completed_after_feedback(tmp
         transition_state(quest, target_phase="plan", expected_phase="building")
     assert (quest / "state.json").read_bytes() == before
     assert json.loads(handoff.read_text())["status"] == "complete"
+
+
+@pytest.mark.parametrize("target", ["building", "presentation_complete"])
+def test_transition_cannot_inject_build_approval(tmp_path, target):
+    quest = make_quest(tmp_path)
+    pending = prepare(quest)["build_approval"]
+    forged = {**pending, "answer": "approve", "source": "build_gate"}
+    before = (quest / "state.json").read_bytes()
+    with pytest.raises(ReplanError, match="unvalidated_build_approval"):
+        transition_state(
+            quest,
+            target_phase=target,
+            expected_phase="presentation_complete",
+            build_approval=forged,
+        )
+    assert (quest / "state.json").read_bytes() == before
+
+
+@pytest.mark.parametrize("replan", [False, 0, "invalid", [], {}, {"lifecycle": []}])
+@pytest.mark.parametrize("boundary", ["answer", "transition", "dispatch"])
+def test_malformed_replan_blocks_build_boundaries(tmp_path, replan, boundary):
+    quest = make_quest(tmp_path)
+    prepare(quest)
+    if boundary != "answer":
+        answer(quest)
+    if boundary == "dispatch":
+        transition_state(
+            quest, target_phase="building", expected_phase="presentation_complete"
+        )
+    path = quest / "state.json"
+    state = json.loads(path.read_text())
+    state["user_replan"] = replan
+    path.write_text(json.dumps(state))
+    before = path.read_bytes()
+    with pytest.raises(BuildApprovalError, match="replan_malformed"):
+        if boundary == "answer":
+            answer(quest)
+        elif boundary == "transition":
+            transition_state(
+                quest, target_phase="building", expected_phase="presentation_complete"
+            )
+        else:
+            approved_plan(quest, dispatch=True)
+    assert path.read_bytes() == before
+
+
+def test_null_legacy_replan_still_allows_explicit_approval(tmp_path):
+    quest = make_quest(tmp_path)
+    path = quest / "state.json"
+    state = json.loads(path.read_text())
+    state["user_replan"] = None
+    path.write_text(json.dumps(state))
+    prepare(quest)
+    answer(quest)
+    transition_state(
+        quest, target_phase="building", expected_phase="presentation_complete"
+    )
+    assert approved_plan(quest, dispatch=True).read_text() == "Reviewed scope.\n"
+
+
+@pytest.mark.parametrize("status", [[], {}, None])
+def test_malformed_handoff_status_returns_stable_replan_error(tmp_path, status):
+    quest = make_quest(tmp_path, phase="building")
+    handoff = quest / "phase_02_implementation/handoff.json"
+    handoff.parent.mkdir()
+    handoff.write_text(json.dumps({"status": status, "next": "code_review"}))
+    feedback = quest / "feedback.txt"
+    feedback.write_text("Change the plan.\n")
+    before = (quest / "state.json").read_bytes()
+    with pytest.raises(ReplanError, match="builder_handoff_invalid"):
+        record_user_replan_feedback(
+            quest,
+            source="resume_instruction",
+            feedback_file=feedback,
+            expected_phase="building",
+        )
+    assert (quest / "state.json").read_bytes() == before
+    assert json.loads(handoff.read_text())["status"] == status

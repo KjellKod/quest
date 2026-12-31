@@ -51,7 +51,21 @@ def _plan_bytes(path: Path) -> bytes:
 
 def _pending_replan(state: dict[str, object]) -> bool:
     request = state.get("user_replan")
-    return isinstance(request, dict) and request.get("lifecycle") in {
+    if request is None:
+        return False
+    if not isinstance(request, dict):
+        raise BuildApprovalError("replan_malformed")
+    lifecycle = request.get("lifecycle")
+    if not isinstance(lifecycle, str) or lifecycle not in {
+        "recording",
+        "recorded",
+        "planning",
+        "reviewed",
+        "presented",
+        "presentation_approved",
+    }:
+        raise BuildApprovalError("replan_malformed")
+    return lifecycle in {
         "recording",
         "recorded",
         "planning",

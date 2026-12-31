@@ -841,13 +841,14 @@ def run_codex_role(
         )
         _write_receipt(result)
         return result
+    except BuildApprovalError as exc:
+        return CodexResult("precondition_failed", message=str(exc))
     except (
         ValueError,
         KeyError,
         TypeError,
         OSError,
         StateError,
-        BuildApprovalError,
         PlanIterationError,
         CodexError,
     ):

@@ -72,6 +72,8 @@ The summary and builder use the same fixed plan copy. Quest records its digest, 
 
 The state transition and every builder dispatch check the approved copy and live plan. Changed content returns to planning and review, then requires explicit approval. Older runs paused before Build without recorded approval show the summary and ask once. Completed implementation is preserved. Owner-authorized automation applies only when no refusal, unresolved reply or reconfirmation requirement exists.
 
+Use one orchestrator per quest and stop the existing builder before replanning. Dispatch checks verify approval at that moment; they do not serialize a simultaneous refusal or replan against process launch, or cancel a builder already running. Overlapping controllers are unsupported. Resume parked sessions through their existing recovery flow rather than launching another builder.
+
 ### Human-requested replanning before Build
 
 Walkthrough changes, Sharpen revisions, Build-gate rejection, and resumed plan-change instructions use one validated contract. With `N` equal to current `state.json.plan_iteration`:

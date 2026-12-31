@@ -716,7 +716,7 @@ After plan approval, present the plan interactively before proceeding to build.
 
 On resume, preserve an existing `presenting`, `presentation_complete` or pending `building` phase. Do not transition backwards or clear builder output. Before reading the plan for presentation, run the following with `--expect-phase` set to the actual current phase:
 ```bash
-python3 scripts/quest_state.py --quest-dir .quest/<id> --prepare-build-approval --expect-phase presenting
+python3 scripts/quest_state.py --quest-dir .quest/<id> --prepare-build-approval --expect-phase <current>
 ```
 Read `build_approval.plan_path` from the returned state. This absolute path is the fixed reviewed copy. Reuse verified iteration snapshots where available; the copy stays outside `phase_02_implementation`. The helper records its digest and iteration without granting consent. It preserves a refusal or unclear reply across resume. On a mismatch, stop and send the changed plan through the Human Replan Contract, complete review and explicit approval. Never refresh the copy to silently accept edited content.
 

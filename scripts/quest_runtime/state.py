@@ -189,7 +189,10 @@ def _validate_pending_builder_replan(quest_dir: Path) -> None:
         raise ReplanError("builder_handoff_invalid")
     if result.get("status") == "complete" and result.get("next") == "code_review":
         raise ReplanError("builder_already_complete")
-    if result.get("status") not in {"needs_human", "blocked"}:
+    if not isinstance(result.get("status"), str) or result["status"] not in {
+        "needs_human",
+        "blocked",
+    }:
         raise ReplanError("builder_handoff_invalid")
 
 
@@ -350,6 +353,8 @@ def transition_state(
 ) -> dict[str, Any]:
     """Publish a validated transition and consume current human replan intent."""
 
+    if "build_approval" in updates:
+        raise ReplanError("unvalidated_build_approval")
     root = Path(quest_dir).resolve()
     state_path = _state_path(root)
     with _lock_file(state_path) as lock_file:
@@ -362,7 +367,7 @@ def transition_state(
         if (
             target_phase != "plan"
             and isinstance(pending_replan, dict)
-            and pending_replan.get("lifecycle") in {"recording", "recorded"}
+            and pending_replan.get("lifecycle") in ("recording", "recorded")
         ):
             raise ReplanError("pending_replan_unconsumed")
         if target_phase == "plan" and actual_phase in REPLAN_PHASES:
