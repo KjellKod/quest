@@ -1,0 +1,62 @@
+.ai/quest.md
+  s_a2468c9d13cefa::t_3c240dd72d8c51 135-137
+.skills/quest/agents/review-arbiter.md
+  s_a2468c9d13cefa::t_3c240dd72d8c51 55,59-60
+  s_90f6adcabe946c::t_2a8d40c7dc683a 61
+.skills/quest/agents/arbiter.md
+  s_90f6adcabe946c::t_c1dad83eaaf9a6 165
+  s_a2468c9d13cefa::t_3c240dd72d8c51 44,50,53
+  s_a2468c9d13cefa::t_1e80789d403fe3 54
+.skills/quest/delegation/workflow.md
+  s_90f6adcabe946c::t_bf7441bc884d14 1075
+  s_90f6adcabe946c::t_743b5d14c6be54 207,1076-1077
+  s_90f6adcabe946c::t_c1dad83eaaf9a6 977,1038
+.claude/agents/code-reviewer.md
+  s_a2468c9d13cefa::t_6b881ca4b71bff 30,34
+tests/integration/test_quest_layouts.py
+  s_a2468c9d13cefa::t_22ececa7c731ba 265-266,270,275-279,281,329,590-591
+  s_90f6adcabe946c::t_e647e1438503f0 264
+  s_90f6adcabe946c::t_27e228e0cd1d23 271-274
+  s_90f6adcabe946c::t_e06158ece697fc 267-269
+tests/unit/test_ux_findings_schema.py
+  s_a2468c9d13cefa::t_be0e8daa517400 125-127
+  s_a2468c9d13cefa::t_389f1619c1157e 131-132,134-141
+  s_90f6adcabe946c::t_c1dad83eaaf9a6 99-101
+  s_a2468c9d13cefa::t_22ececa7c731ba 10,70,118,122-123,151-154,160
+  s_a2468c9d13cefa::t_858522c66ff86f 1,9,74-77,81-85,93-98,117,119-121,124,128-130,142,144-150,155,159,161-162
+  s_90f6adcabe946c::t_f745cce9d8d7d8 86-92
+  s_a2468c9d13cefa::t_0b2a755845c52e 42-43,61-67,69,71,143
+  s_90f6adcabe946c::t_e06158ece697fc 11-15,156-158
+  s_90f6adcabe946c::t_fbf8eb3448571f 133
+  s_a2468c9d13cefa::t_561e7339af5522 16
+.skills/quest/agents/code-reviewer.md
+  s_90f6adcabe946c::t_bf7441bc884d14 74-76
+  s_a2468c9d13cefa::t_3c240dd72d8c51 59,63-64
+  s_a2468c9d13cefa::t_78c1884ea2e700 65
+.claude/agents/arbiter.md
+  s_a2468c9d13cefa::t_6b881ca4b71bff 36
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "13f33569352b67a8fc853edd4af18d5e7e5937db",
+  "prompts": {},
+  "sessions": {
+    "s_90f6adcabe946c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "01a2c84c-a747-7543-901c-bc802a2b6a49",
+        "model": "unknown"
+      },
+      "human_author": "KjellKod <kjell.hedstrom@gmail.com>"
+    },
+    "s_a2468c9d13cefa": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c84c-a747-7543-901c-bc802a2b6a49",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "KjellKod <kjell.hedstrom@gmail.com>"
+    }
+  }
+}
