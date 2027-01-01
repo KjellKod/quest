@@ -229,6 +229,14 @@ write_review_backlog() {
       decision="needs_human_decision"
       ;;
     clean)
+      if [[ "$filepath" == */phase_03_review/review_backlog.json ]]; then
+        echo '{"phase":"review","items":[]}' > "$filepath"
+        local directory="${filepath%/*}"
+        echo '[]' > "$directory/review_findings.json"
+        echo '[]' > "$directory/review_findings_code-reviewer-a.json"
+        echo '[]' > "$directory/review_findings_code-reviewer-b.json"
+        return
+      fi
       decision="drop"
       ;;
     plan_actionable)

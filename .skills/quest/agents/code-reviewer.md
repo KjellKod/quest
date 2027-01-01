@@ -46,6 +46,8 @@ Whether a slot may ask questions depends on its **selected runtime** (`models.co
 5. Write markdown review to the assigned artifact path for the current slot
 6. Write canonical findings JSON to the assigned findings path for the current slot (see the **Output Contract** — this file is a hard, always-required output, written every run, `[]` when clean)
 
+Rate confirmed or uncertain material correctness, security and data-loss risks at least medium, including UX. Keep minor findings in JSON.
+
 Canonical findings schema (required fields per finding):
 `finding_id, source, kind, severity, confidence, path, line, summary, why_it_matters, evidence, action, needs_test, write_scope, related_acceptance_criteria`
 

@@ -19,7 +19,7 @@ Build and utility scripts for the Quest repository.
 | `quest_plan_iteration.py` | Seals immutable plan iterations, guards cleanup, and binds automatic refinement verdicts to the next Planner run. |
 | `quest_startup_branch.py` | Creates the startup branch or worktree for a new quest from `.ai/allowlist.json` and returns machine-readable branch context JSON. |
 | `quest_claude_runner.py` | Runs Claude-designated roles with saved pins under either orchestrator. Handles background-agent or explicit bridge dispatch, `bypassPermissions`, explicit `--add-dir` access, declared `--artifact-subset findings-only` Arbiter retries, handoff polling, and `context_health.log` updates. |
-| `quest_review_intelligence.py` | CLI wrapper around review-intelligence helpers (`validate-findings`, `merge-findings`, `build-backlog`, `append-deferred`, `scan-backlog`, `normalize-pr-intake`, `select-batch-validation`, `build-fix-batches`, `classify-pr-stop`). |
+| `quest_review_intelligence.py` | CLI wrapper around review-intelligence helpers (`validate-findings`, `publish-review`, `check-review`, `merge-findings`, `build-backlog`, `append-deferred`, `scan-backlog`, `normalize-pr-intake`, `select-batch-validation`, `build-fix-batches`, `classify-pr-stop`). |
 | `quest_pr_shepherd_checkout.py` | Inspection-first PR target helper; reports current/target branch state and only runs `gh pr checkout` with `--apply`. |
 | `quest_pr_shepherd_collect_intake.py` | Collects compact records-shaped PR shepherd intake for normalization. |
 | `quest_pr_shepherd_annotate_scope.py` | Annotates normalized findings with deterministic `in_diff` or `unknown` changed-line scope. |
@@ -57,8 +57,11 @@ python3 scripts/quest_claude_runner.py --quest-dir .quest/<id> --phase plan_revi
 # Probe the Claude background-agent transport with a real artifact + handoff write
 python3 scripts/quest_claude_probe.py --quest-dir .quest/<id> --model claude --transport background-agent
 
-# Validate canonical findings JSON
-python3 scripts/quest_review_intelligence.py validate-findings --input .quest/<id>/phase_03_review/review_findings.json
+# Quest code review. Validate each slot, publish once after adjudication,
+# then check saved decisions on resume. Add --complete before finishing.
+python3 scripts/quest_review_intelligence.py validate-findings --quest-review --input .quest/<id>/phase_03_review/review_findings_code-reviewer-a.json
+python3 scripts/quest_review_intelligence.py publish-review --quest-dir .quest/<id>
+python3 scripts/quest_review_intelligence.py check-review --quest-dir .quest/<id>
 
 # PR review pipeline — order matters: validation selection MUST run
 # before batching or build-fix-batches falls back to one-item batches.

@@ -15,10 +15,8 @@ Runtime is derived from `models.review-arbiter` in `.quest/<id>/orchestration.js
 - Evaluate a **solo** finding (only one reviewer flagged it) on merit, not consensus — the asymmetric case (one reviewer clean, the other found real issues) is the primary reason this role exists.
 
 ### How your fields set the decision (you do NOT emit a `decision`)
-You emit canonical findings; the deterministic `build-backlog` derives each finding's decision from `severity` + `confidence` + `evidence` — the schema has **no `decision` field** and the backlog policy is unchanged. So set those fields to get the outcome you intend:
-- **Uncertain correctness/security finding you want verified (not dropped):** keep `severity` at `high`/`critical` with `confidence` `medium`/`low` (or `severity: medium`, or evidence ≤ 1 item) → classifies as `verify_first`.
-- **`severity: high`/`critical` + `confidence: high`** → `fix_now`.
-- **Never label a real bug `severity: low`/`info` with `confidence: high`** — that is the *only* combination that `drop`s a finding. A genuine correctness/security issue is never low/info.
+Rate confirmed or uncertain material correctness, security and data-loss risks at least medium, including UX. Keep minor findings in JSON.
+Before the fix limit, high/critical risks with high confidence go to `fix_now`. Other medium or higher findings go to `verify_first`. Low/info findings are deferred. Emit the findings only. `publish-review` derives the decisions.
 
 ### Applying coding principles (`AGENTS.md`)
 Adjudicate findings through `AGENTS.md` principles (YAGNI, SRP, KISS, DRY, Quality): use them to reject nitpick and scope-creep findings (e.g. a finding demanding speculative complexity). They **must not** be used to drop a correctness or security finding — if a finding alleges a real bug or security issue, principles do not justify dismissing it (keep it; set fields for `verify_first` per above if uncertain).
@@ -44,7 +42,7 @@ Adjudicate findings through `AGENTS.md` principles (YAGNI, SRP, KISS, DRY, Quali
    - **Solo** (only one reviewer flagged) — evaluate on merit, not consensus. The asymmetric case (one reviewer clean, the other found real issues) is the primary reason this role exists; never dismiss a solo finding just because the other reviewer missed it.
    - **Nitpick / scope-creep** — filter via `AGENTS.md` principles, but only for style/naming/speculative-complexity findings, never correctness/security.
 3. **Never silently drop a correctness or security finding.** To dismiss any finding, you MUST record a rationale tied to the diff. When uncertain whether a correctness finding is real, **keep it and set its fields so it lands as `verify_first`** (see "How your fields set the decision") rather than dropping it.
-4. Emit the canonical `review_findings.json` (same schema as the reviewers) containing the findings you judge real, with `severity`/`confidence`/`evidence` set so the downstream deterministic `build-backlog` classifies them as intended (you do not emit a `decision` field — `build-backlog` derives it).
+4. Write surviving findings to `review_findings.json.next` using the reviewer schema. Set severity, confidence and evidence. The orchestrator derives the decisions.
 5. Write a human-facing **coverage summary** in the verdict: agreed / A-only / B-only / dismissed-with-reason. Persist dismissed findings + rationale to a log (see below).
 6. Emit `next: fixer` when real actionable findings remain, or `next: null` when nothing actionable survives adjudication.
 
@@ -59,7 +57,7 @@ Allowed enum values:
 Conditional UX field:
 - `principle_id` is required when `kind` is `ux` and must match the exact form `ux-guidebook§<section_number>` (for example, `ux-guidebook§4.8`).
 
-For findings you keep, set `source: "review-arbiter"` and preserve the originating reviewer in `evidence`. If no actionable findings survive, write an empty array (`[]`) to the canonical findings scratch file — never skip the file.
+For findings you keep, set `source: "review-arbiter"` and preserve the originating reviewer in `evidence`. Write `[]` to the findings scratch file only if no findings survive.
 
 ## Coverage summary + dismissed-findings persistence
 - The coverage summary is **human-facing** (`review_arbiter_verdict.md`), not read by the fixer → zero downstream context bloat. Include four buckets:
@@ -71,7 +69,7 @@ For findings you keep, set `source: "review-arbiter"` and preserve the originati
 
 ## Decision Posture Summary
 - Keep all plausible correctness/security findings; dismiss only nitpick/scope-creep, each with a diff-tied rationale.
-- Uncertain correctness/security finding → keep it, set fields so it lands as `verify_first` (severity high/medium + confidence medium/low; never low/info+high which drops it), never drop.
+- Uncertain correctness/security finding → keep it, set fields so it lands as `verify_first` (severity high/medium + confidence medium/low; never low/info), never drop.
 - Run **every review round** — Step 6 re-review re-invokes both reviewers, so you run again each round.
 
 ## Input

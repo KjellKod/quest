@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 import re
 from datetime import datetime, timezone
@@ -27,6 +28,7 @@ REQUIRED_FINDING_FIELDS: tuple[str, ...] = (
 )
 
 ALLOWED_SEVERITIES = ("critical", "high", "medium", "low", "info")
+MINOR_SEVERITIES = ("low", "info")
 ALLOWED_CONFIDENCE = ("high", "medium", "low")
 ALLOWED_KINDS = (
     "code",
@@ -205,7 +207,9 @@ def validate_finding(finding: dict[str, Any]) -> list[str]:
     return errors
 
 
-def validate_findings(findings: list[dict[str, Any]]) -> list[str]:
+def validate_findings(
+    findings: list[dict[str, Any]], *, quest_review: bool = False
+) -> list[str]:
     """Validate a list of canonical findings and return indexed errors."""
 
     if not isinstance(findings, list):
@@ -215,6 +219,15 @@ def validate_findings(findings: list[dict[str, Any]]) -> list[str]:
     for index, finding in enumerate(findings):
         for error in validate_finding(finding):
             errors.append(f"[{index}] {error}")
+        if (
+            quest_review
+            and isinstance(finding, dict)
+            and finding.get("kind") == "correctness"
+            and finding.get("severity") in MINOR_SEVERITIES
+        ):
+            errors.append(
+                f"[{index}] correctness risks require at least medium severity"
+            )
     return errors
 
 
@@ -411,12 +424,17 @@ def build_review_backlog(
     *,
     at_loop_cap: bool,
     phase: str = "review",
+    quest_review: bool = False,
 ) -> dict[str, Any]:
     """Build canonical review backlog entries from findings."""
 
     if phase not in ALLOWED_BACKLOG_PHASES:
         raise ValueError(f"phase must be one of: {', '.join(ALLOWED_BACKLOG_PHASES)}")
 
+    if quest_review:
+        errors = validate_findings(findings, quest_review=True)
+        if errors:
+            raise ValueError("; ".join(errors))
     merged = merge_and_dedupe([findings])
     items: list[dict[str, Any]] = []
     counts = {decision: 0 for decision in ALLOWED_DECISIONS}
@@ -426,6 +444,21 @@ def build_review_backlog(
             decision_data = _plan_phase_decision(finding)
         else:
             decision_data = select_decision(finding, at_loop_cap=at_loop_cap)
+            if (
+                quest_review
+                and not at_loop_cap
+                and finding["severity"] in MINOR_SEVERITIES
+            ):
+                confirmed = finding["confidence"] != "low" and any(
+                    e.strip() for e in finding["evidence"]
+                )
+                group = "minor" if confirmed else "unconfirmed"
+                decision_data.update(
+                    decision="defer",
+                    defer_group=group,
+                    reason=f"Deferred {group} review finding.",
+                    needs_validation=[],
+                )
         item = copy.deepcopy(finding)
         item.update(decision_data)
         items.append(item)
@@ -547,6 +580,157 @@ def validate_plan_phase_defaults(backlog: Any) -> list[str]:
     return errors
 
 
+def _read_review_json(path: Path) -> Any:
+    try:
+        return json.loads(path.read_bytes())
+    except (OSError, ValueError) as exc:
+        raise ValueError(f"Missing or invalid review evidence: {path.name}") from exc
+
+
+def _review_findings(path: Path) -> list[dict[str, Any]]:
+    findings = _read_review_json(path)
+    errors = validate_findings(findings, quest_review=True)
+    if errors:
+        raise ValueError(f"{path.name}: {'; '.join(errors)}")
+    return findings
+
+
+def _review_requests_fix(directory: Path, role: str) -> bool:
+    handoff = _read_review_json(directory / f"handoff_{role}.json")
+    if (
+        not isinstance(handoff, dict)
+        or handoff.get("status") != "complete"
+        or "next" not in handoff
+        or handoff["next"] not in (None, "fixer")
+    ):
+        raise ValueError(f"Invalid {role} handoff")
+    return handoff["next"] == "fixer"
+
+
+def _severity_map(findings: list[dict[str, Any]]) -> dict[tuple[str, ...], str]:
+    # A second merge can collapse lineage IDs. Only the strongest severity
+    # per canonical deduplication key represents the actual work.
+    return {_dedupe_key(f): f["severity"] for f in merge_and_dedupe([findings])}
+
+
+def _findings_digest(findings: list[dict[str, Any]]) -> str:
+    return hashlib.sha256(json.dumps(findings, sort_keys=True).encode()).hexdigest()
+
+
+def review_round(
+    root: Path,
+    state: dict[str, Any],
+    *,
+    publish: bool = False,
+    complete: bool = False,
+    at_loop_cap: bool = False,
+) -> dict[str, Any]:
+    """Publish a new Quest round or verify the saved pair without reclassifying it."""
+    if state.get("phase") != "reviewing":
+        raise ValueError("Expected reviewing phase")
+    directory = root / "phase_03_review"
+    canonical = directory / "review_findings.json"
+    saved = directory / "review_backlog.json"
+    full = state.get("quest_mode", "workflow") != "solo"
+    roles = ["code-reviewer-a"] + (["code-reviewer-b"] if full else [])
+    requests = {role: _review_requests_fix(directory, role) for role in roles}
+    arbitrated = full and (directory / "handoff_review-arbiter.json").exists()
+    if arbitrated:
+        requests = {"review-arbiter": _review_requests_fix(directory, "review-arbiter")}
+    authority = "arbiter" if arbitrated else "reviewers"
+    token = state.get("review_round")
+    # Validate both slots before adjudication can supersede their decisions.
+    # Older adjudicated rounds may only have the canonical findings.
+    sources: dict[str, list[dict[str, Any]]] = {}
+    if token or not arbitrated:
+        for role in roles:
+            sources[role] = _review_findings(directory / f"review_findings_{role}.json")
+    if not arbitrated:
+        merged = merge_and_dedupe(list(sources.values()))
+
+    if publish:
+        if not token:
+            raise ValueError(
+                "A saved review must be checked without rebuilding its backlog"
+            )
+        previous = _read_review_json(saved) if saved.exists() else {}
+        if not isinstance(previous, dict):
+            raise ValueError(
+                "Invalid prior backlog. Preserve it separately before retrying"
+            )
+        if previous.get("review_round") == token:
+            raise ValueError(
+                "Round already published. Check the saved decisions instead"
+            )
+        findings = (
+            _review_findings(directory / "review_findings.json.next")
+            if arbitrated
+            else merged
+        )
+        backlog = build_review_backlog(
+            findings, at_loop_cap=at_loop_cap, quest_review=True
+        )
+        backlog.update(
+            review_round=token,
+            review_authority=authority,
+            findings_sha256=_findings_digest(findings),
+        )
+    else:
+        findings = _review_findings(canonical)
+        backlog = _read_review_json(saved)
+    errors = validate_review_backlog(backlog)
+    if errors:
+        raise ValueError("Invalid review backlog: " + "; ".join(errors))
+    if backlog["phase"] != "review":
+        raise ValueError("Expected code review backlog")
+    if backlog.get("review_round") != token or (
+        token
+        and (
+            backlog.get("review_authority") != authority
+            or backlog.get("findings_sha256") != _findings_digest(findings)
+        )
+    ):
+        raise ValueError("Review evidence is stale or incomplete")
+    items = backlog["items"]
+    expected = _severity_map(findings)
+    if expected != _severity_map(items) or len(items) != len(expected):
+        raise ValueError(
+            "Canonical findings and backlog disagree on findings or severity"
+        )
+    if arbitrated:
+        sources["review-arbiter"] = findings
+    elif expected != _severity_map(merged):
+        raise ValueError("Reviewer findings disagree with canonical findings")
+    actionable = any(item["decision"] in ("fix_now", "verify_first") for item in items)
+    if not publish and not actionable:
+        for role, requested in requests.items():
+            if requested and (
+                not sources[role]
+                or any(f["severity"] not in MINOR_SEVERITIES for f in sources[role])
+            ):
+                raise ValueError(
+                    f"{role} requested fixes without matching minor findings"
+                )
+    if complete and (
+        actionable or any(item["decision"] == "needs_human_decision" for item in items)
+    ):
+        raise ValueError("Review still has actionable findings or needs_human_decision")
+    if publish:
+        from .state import _atomic_write_bytes
+
+        for path, data in ((canonical, findings), (saved, backlog)):
+            _atomic_write_bytes(path, (json.dumps(data, indent=2) + "\n").encode())
+    return backlog
+
+
+def _deferred_key(record: dict[str, Any]) -> tuple[str, ...]:
+    quest = str(record["deferred_by_quest"]).strip()
+    # Independent reviewers can reuse an ID for different findings.
+    if record.get("defer_group") in ("minor", "unconfirmed"):
+        return (quest, *_dedupe_key(record))
+    return (quest, str(record["finding_id"]).strip())
+
+
 def append_deferred_findings(
     jsonl_path: Path,
     findings: list[dict[str, Any]],
@@ -554,7 +738,7 @@ def append_deferred_findings(
 ) -> int:
     """Append deferred findings with lineage to an append-only JSONL backlog.
 
-    Appends are idempotent per ``(deferred_by_quest, finding_id)`` so a retry
+    Appends are idempotent per quest and finding so a retry
     after a later backlog-write failure does not duplicate deferred history.
     """
 
@@ -575,7 +759,7 @@ def append_deferred_findings(
     target = Path(jsonl_path)
     target.parent.mkdir(parents=True, exist_ok=True)
 
-    existing_keys: set[tuple[str, str]] = set()
+    existing_keys: set[tuple[str, ...]] = set()
     if target.exists():
         for raw_line in target.read_text(encoding="utf-8").splitlines():
             line = raw_line.strip()
@@ -590,7 +774,7 @@ def append_deferred_findings(
             finding_id = str(record.get("finding_id") or "").strip()
             deferred_by_quest = str(record.get("deferred_by_quest") or "").strip()
             if finding_id and deferred_by_quest:
-                existing_keys.add((deferred_by_quest, finding_id))
+                existing_keys.add(_deferred_key(record))
 
     written = 0
     with target.open("a", encoding="utf-8") as handle:
@@ -598,10 +782,7 @@ def append_deferred_findings(
             record = copy.deepcopy(finding)
             for field in required_lineage:
                 record[field] = lineage[field]
-            record_key = (
-                str(record["deferred_by_quest"]).strip(),
-                str(record["finding_id"]).strip(),
-            )
+            record_key = _deferred_key(record)
             if record_key in existing_keys:
                 continue
             handle.write(json.dumps(record, sort_keys=True) + "\n")

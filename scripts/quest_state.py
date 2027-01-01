@@ -364,7 +364,7 @@ def main() -> int:
     except StateError as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
-    except (ReplanError, BuildApprovalError) as exc:
+    except (ReplanError, BuildApprovalError, ValueError, OSError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
     print(json.dumps(state, indent=2))
