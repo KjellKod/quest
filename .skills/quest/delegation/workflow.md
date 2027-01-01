@@ -1159,6 +1159,7 @@ You are Code Reviewer B.
 
 6. **Route after decisions stage:**
    - Every completion runs `check-review --complete` through the state validator, even for clean handoffs. Findings and decisions must match by canonical key and strongest severity. With zero actionable items a `fixer` request requires nonempty, fully accounted low/info findings from the arbiter or, without one, from each requesting reviewer. Valid `[]` is clean only without such a request. Stop for human recovery on failure.
+   - At the fix limit, including on resume, present any remaining material findings for manual resolution before the normal routes below. Record deferred work and its rationale. A saved `defer` decision cannot clear an outstanding material `fixer` request. After manual fixes, use the fresh review path in Step 0 without resetting the counter. Never start another automatic fix round at the limit.
    - If `review_backlog.json` contains any `fix_now` or `verify_first` item:
      - Transition atomically: `python3 scripts/quest_state.py --quest-dir .quest/<id> --transition fixing --status in_progress --expect-phase reviewing`
      - Proceed to Step 6
@@ -1224,7 +1225,7 @@ You are Code Reviewer B.
 
 5. **Rebuild the complete review scope and re-invoke Code Reviewers** (same dispatch rules as Step 5 — solo dispatches only Reviewer A, workflow dispatches both)
 
-6. **Repeat Step 5 adjudication, publication and routing** with the same completion and human-decision gates. Below the limit, loop only for actionable items. At `fix_iteration >= max_fix_iterations`, publish with `--at-loop-cap`, save deferred debt and present remaining risks for manual resolution or explicit debt acceptance. Never start another automatic fix round at the limit.
+6. **Repeat Step 5 adjudication, publication and routing** with the same completion and human-decision gates. Below the limit, loop only for actionable items. At `fix_iteration >= max_fix_iterations`, publish with `--at-loop-cap` and follow Step 5 §6 for manual resolution.
 
 - **UI work:** see [UI Work Propagation](#ui-work-propagation-cross-cutting--applies-to-every-phase) at the top of this file — the rule is uniform across phases.
 

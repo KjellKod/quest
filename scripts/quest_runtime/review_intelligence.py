@@ -703,14 +703,18 @@ def review_round(
         raise ValueError("Reviewer findings disagree with canonical findings")
     actionable = any(item["decision"] in ("fix_now", "verify_first") for item in items)
     if not publish and not actionable:
+        # Capped material work must reach manual triage. Deferral alone
+        # cannot override an outstanding fix request at completion.
+        manual_triage = backlog.get("at_loop_cap") is True and not complete
         for role, requested in requests.items():
-            if requested and (
-                not sources[role]
-                or any(f["severity"] not in MINOR_SEVERITIES for f in sources[role])
+            if not requested:
+                continue
+            if not sources[role]:
+                raise ValueError(f"{role} requested fixes without findings")
+            if not manual_triage and any(
+                f["severity"] not in MINOR_SEVERITIES for f in sources[role]
             ):
-                raise ValueError(
-                    f"{role} requested fixes without matching minor findings"
-                )
+                raise ValueError(f"{role} still requests material fixes")
     if complete and (
         actionable or any(item["decision"] == "needs_human_decision" for item in items)
     ):

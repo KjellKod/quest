@@ -309,3 +309,30 @@ def test_arbiter_cannot_publish_over_unrepaired_reviewer_risk(tmp_path):
     slot(tmp_path, "review-arbiter", [])
     assert "medium" in run(tmp_path, "publish-review", ok=False)
     assert not (tmp_path / "phase_03_review/review_backlog.json").exists()
+
+
+@pytest.mark.parametrize(
+    "severity, decision", [("medium", "defer"), ("high", "needs_human_decision")]
+)
+def test_at_cap_material_fix_reaches_human_review_but_cannot_complete(
+    tmp_path, severity, decision
+):
+    start(tmp_path, "solo")
+    slot(
+        tmp_path,
+        "code-reviewer-a",
+        [_finding(severity=severity, confidence="high")],
+        "fixer",
+    )
+    run(tmp_path, "publish-review", "--at-loop-cap")
+    backlog = tmp_path / "phase_03_review/review_backlog.json"
+    assert json.loads(backlog.read_text())["items"][0]["decision"] == decision
+    run(tmp_path, "check-review")
+    run(tmp_path, "check-review", "--complete", ok=False)
+
+
+def test_at_cap_empty_fix_request_still_fails_before_routing(tmp_path):
+    start(tmp_path, "solo")
+    slot(tmp_path, "code-reviewer-a", [], "fixer")
+    run(tmp_path, "publish-review", "--at-loop-cap")
+    run(tmp_path, "check-review", ok=False)
