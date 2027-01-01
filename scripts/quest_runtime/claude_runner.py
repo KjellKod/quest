@@ -568,10 +568,7 @@ def classify_handoff_file(
         if routes is not None:
             if not isinstance(payload, dict):
                 return "unparsable"
-            if (
-                payload.get("status") == "complete"
-                and payload.get("next") not in routes
-            ):
+            if payload.get("next") not in routes:
                 return "invalid_route"
     except (OSError, ValueError):
         return "unparsable"
@@ -1079,7 +1076,7 @@ def run_claude_role(
     handoff_state = classify_handoff_file(resolved_handoff_file, routes=routes)
     handoff_status = read_handoff_status(resolved_handoff_file)
     text_handoff = extract_text_handoff(stdout)
-    if routes and text_handoff and extract_text_status(text_handoff) == "complete":
+    if routes and text_handoff:
         route = re.search(r"^NEXT:\s*(\S+)", text_handoff, flags=re.MULTILINE)
         if not route or route.group(1) not in routes:
             text_handoff = None

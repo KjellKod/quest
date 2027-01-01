@@ -56,11 +56,11 @@ The [model routing guide](../docs/guides/model-routing.md) covers the shipped ma
 ## Plan Phase Flow
 
 ```
-Planner -> [Review A + Review B] -> Arbiter -> approve? -> Builder
-                                                  \-> iterate? -> Planner (loop)
+Full    Planner -> Reviewers A and B -> Arbiter -> presentation or revision
+Solo    Planner -> Reviewer A                   -> presentation or revision
 ```
 
-The Arbiter is the gatekeeper. It enforces KISS, YAGNI, SRP. It prevents nitpick spin. The Planner only sees the Arbiter's synthesized feedback, not raw reviews.
+In Full mode the Arbiter filters out minor suggestions and sends the Planner synthesized feedback. In Solo, Reviewer A sends revisions directly to the Planner. Both modes require Build approval after presentation.
 
 Max iterations controlled by `gates.max_plan_iterations` in allowlist.
 
@@ -68,7 +68,7 @@ After plan approval, Quest presents a concise executive summary before build sta
 
 ### One Build decision for one reviewed plan
 
-In Solo, Reviewer A can request a revised plan or approve it for presentation. Older Solo approvals addressed to the Arbiter still work. Full mode keeps both plan reviewers and the Arbiter.
+Older Solo approvals addressed to the Arbiter still work.
 
 Build checks the approved round's review inputs on every dispatch. The builder addresses outstanding items from the plan backlog and verdict (Solo uses Reviewer A's review). Code reviewers check the dispositions in the builder notes. Older approvals without a binding use identifiable current inputs when available and disclose any gap.
 

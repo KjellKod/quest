@@ -426,15 +426,28 @@ def cleanup_current(
         if advance_solo:
             archive = _iteration_dir(root, iteration)
             reviewer = _read_json(archive / "handoff_plan-reviewer-a.json")
-            _validate_handoff_values(
-                reviewer, "plan-reviewer-a", iteration, _replan_generation(state)
+            manifest = _read_json(archive / "snapshot.json")
+            generation = _replan_generation(state)
+            legacy = (
+                manifest.get("bootstrap_snapshot") is True
+                and generation is None
+                and "plan_iteration" not in reviewer
+                and "user_replan_generation" not in reviewer
             )
+            if not legacy:
+                if "user_replan_generation" not in reviewer:
+                    raise PlanIterationError(
+                        "handoff_generation_missing:plan-reviewer-a"
+                    )
+                _validate_handoff_values(
+                    reviewer, "plan-reviewer-a", iteration, generation
+                )
             if (
                 state.get("phase") != "plan"
                 or state.get("quest_mode") != "solo"
                 or reviewer.get("status") != "complete"
                 or reviewer.get("next") != "planner"
-                or _read_json(archive / "snapshot.json").get("mode") != "solo"
+                or manifest.get("mode") != "solo"
             ):
                 raise PlanIterationError("solo_rejection_required")
         phase_dir = root / "phase_01_plan"

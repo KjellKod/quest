@@ -145,3 +145,17 @@ def test_reviewers_receive_the_same_obligations_and_reject_replaced_inputs(revie
     source.unlink()
     with pytest.raises(BuildApprovalError, match="findings"):
         builder_plan_instruction(q, review=True)
+
+
+@pytest.mark.parametrize("route", ["builder", "arbiter"])
+def test_replaced_solo_handoff_cannot_override_sealed_rejection(tmp_path, route):
+    from quest_runtime.plan_iterations import snapshot_plan_iteration
+
+    q = tmp_path / ".quest/example"
+    phase = _write_completed_iteration(q, mode="solo", decision="planner")
+    snapshot_plan_iteration(q, 1)
+    handoff = phase / "handoff_plan-reviewer-a.json"
+    _write_json(handoff, dict(json.loads(handoff.read_text()), next=route))
+    with pytest.raises(BuildApprovalError, match="findings"):
+        transition_state(q, target_phase="plan_reviewed", expected_phase="plan")
+    assert json.loads((q / "state.json").read_text())["phase"] == "plan"

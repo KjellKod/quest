@@ -51,10 +51,10 @@ def _plan_bytes(path: Path) -> bytes:
     return data
 
 
-def _pending_replan(state: dict[str, object]) -> bool:
+def _replan_lifecycle(state: dict[str, object]) -> str | None:
     request = state.get("user_replan")
     if request is None:
-        return False
+        return None
     if not isinstance(request, dict):
         raise BuildApprovalError("replan_malformed")
     lifecycle = request.get("lifecycle")
@@ -67,7 +67,11 @@ def _pending_replan(state: dict[str, object]) -> bool:
         "presentation_approved",
     }:
         raise BuildApprovalError("replan_malformed")
-    return lifecycle in {
+    return lifecycle
+
+
+def _pending_replan(state: dict[str, object]) -> bool:
+    return _replan_lifecycle(state) in {
         "recording",
         "recorded",
         "planning",
@@ -78,8 +82,15 @@ def _review_inputs(root: Path, state: dict[str, object]) -> dict[str, str]:
     """Bind published files to a completed decision from this plan round."""
     phase = root / "phase_01_plan"
     solo = state.get("quest_mode") == "solo"
+    lifecycle = _replan_lifecycle(state)
     request = state.get("user_replan")
-    generation = request.get("generation") if isinstance(request, dict) else None
+    generation = None
+    if isinstance(request, dict):
+        generation = request.get("generation")
+        if type(generation) is not int or generation < 1:
+            raise BuildApprovalError("replan_malformed")
+        if lifecycle in {"recording", "recorded"}:
+            raise BuildApprovalError("replan_pending")
     routes = (
         {"plan-reviewer-a": ("builder", "arbiter")}
         if solo
@@ -97,24 +108,28 @@ def _review_inputs(root: Path, state: dict[str, object]) -> dict[str, str]:
     hashes = {}
     snapshot = root / "history/plan" / f"iteration-{_iteration(state):04d}"
     try:
-        if snapshot.exists():
+        sealed = snapshot.exists()
+        if sealed:
             verify_plan_iteration_snapshot(root, _iteration(state))
-        for role, allowed in routes.items():
-            handoff = json.loads((phase / f"handoff_{role}.json").read_bytes())
-            if (
-                not isinstance(handoff, dict)
-                or handoff.get("status") != "complete"
-                or handoff.get("next") not in allowed
-                or handoff.get("plan_iteration") != _iteration(state)
-                or handoff.get("user_replan_generation") != generation
-            ):
-                raise BuildApprovalError("findings_decision_invalid")
+        # Both live and sealed decisions must authorize this round. Solo's
+        # legacy "arbiter" route and "builder" are equivalent approvals.
+        for directory in (phase, snapshot) if sealed else (phase,):
+            for role, allowed in routes.items():
+                handoff = json.loads((directory / f"handoff_{role}.json").read_bytes())
+                if (
+                    not isinstance(handoff, dict)
+                    or handoff.get("status") != "complete"
+                    or handoff.get("next") not in allowed
+                    or handoff.get("plan_iteration") != _iteration(state)
+                    or handoff.get("user_replan_generation") != generation
+                ):
+                    raise BuildApprovalError("findings_decision_invalid")
         for name in names:
             path = phase / name
             data = path.read_bytes()
             if path.resolve() != path or not data.decode().strip():
                 raise BuildApprovalError("findings_invalid")
-            if snapshot.exists() and (snapshot / name).read_bytes() != data:
+            if sealed and (snapshot / name).read_bytes() != data:
                 raise BuildApprovalError("findings_snapshot_mismatch")
             if name == "review_backlog.json":
                 backlog = json.loads(data)

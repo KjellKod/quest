@@ -3092,3 +3092,18 @@ print(json.dumps({'status':'ok','teardown_failed':False}))
         assert result.returncode != 0
         assert "saved" in result.stdout.lower()
         assert not transport.with_suffix(".json").exists()
+
+
+@pytest.mark.parametrize("status", ["blocked", "needs_human"])
+def test_terminal_review_route_stays_within_mode(tmp_path, status):
+    path = tmp_path / "handoff.json"
+    for route, expected in [
+        (None, "invalid_route"),
+        ("builder", "invalid_route"),
+        ("arbiter", "found"),
+    ]:
+        path.write_text(json.dumps({"status": status, "next": route}))
+        assert (
+            claude_runner_module.classify_handoff_file(path, routes=("arbiter",))
+            == expected
+        )

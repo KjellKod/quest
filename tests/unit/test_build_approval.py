@@ -31,11 +31,14 @@ def publish_review(quest: Path):
 
     state = json.loads((quest / "state.json").read_text())
     phase = quest / "phase_01_plan"
+    request = state.get("user_replan")
     for role in ("plan-reviewer-a", "plan-reviewer-b", "arbiter"):
         data = _handoff(
             "builder" if role == "arbiter" else "arbiter", state["plan_iteration"]
         )
-        data["user_replan_generation"] = state.get("user_replan", {}).get("generation")
+        data["user_replan_generation"] = (
+            request.get("generation") if isinstance(request, dict) else None
+        )
         _write_json(phase / f"handoff_{role}.json", data)
     _write_json(phase / "review_backlog.json", {"phase": "plan", "items": []})
     (phase / "arbiter_verdict.md").write_text("Approved.")
@@ -663,6 +666,7 @@ def test_null_legacy_replan_still_allows_explicit_approval(tmp_path):
     state = json.loads(path.read_text())
     state["user_replan"] = None
     path.write_text(json.dumps(state))
+    publish_review(quest)
     prepare(quest)
     answer(quest)
     transition_state(
@@ -689,3 +693,15 @@ def test_malformed_handoff_status_returns_stable_replan_error(tmp_path, status):
         )
     assert (quest / "state.json").read_bytes() == before
     assert json.loads(handoff.read_text())["status"] == status
+
+
+@pytest.mark.parametrize(
+    "request_data",
+    [False, {}, {"lifecycle": "planning"}, {"lifecycle": "invalid", "generation": 1}],
+)
+def test_plan_review_replan_identity_must_be_valid(tmp_path, request_data):
+    quest = make_quest(tmp_path, phase="plan")
+    update_state(quest, user_replan=request_data)
+    publish_review(quest)
+    with pytest.raises(BuildApprovalError, match="replan_malformed"):
+        transition_state(quest, target_phase="plan_reviewed", expected_phase="plan")

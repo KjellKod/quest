@@ -145,8 +145,6 @@ def test_human_replan_entry_points_share_one_documented_contract() -> None:
         "python3 scripts/quest_state.py --quest-dir .quest/<id> --record-user-replan-feedback",
         "python3 scripts/quest_state.py --quest-dir .quest/<id> --transition plan --status in_progress --expect-phase <current>",
     )
-    for command in exact_commands:
-        assert command in workflow
     for source in ("walkthrough", "sharpen", "build_gate", "resume_instruction"):
         assert source in workflow
 
@@ -161,10 +159,11 @@ def test_human_replan_entry_points_share_one_documented_contract() -> None:
     assert "### Next" in workflow
     assert "The human path deliberately does not call `cleanup-current`" in workflow
     assert "Current-generation identity checks prevent old handoffs" in workflow
-    assert workflow.index(exact_commands[0]) < workflow.index(exact_commands[1])
-    assert workflow.index(exact_commands[1]) < workflow.index(exact_commands[2])
     for document in (workflow, _read(".ai/quest.md")):
-        start = document.index(exact_commands[2])
+        snapshot, feedback, start = (
+            document.index(command) for command in exact_commands
+        )
+        assert snapshot < feedback < start
         human_resume = document[start : document.index("\n##", start)]
         assert "user_replan.requested_plan_iteration" in human_resume
         assert (
