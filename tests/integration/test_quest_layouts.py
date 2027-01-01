@@ -262,7 +262,9 @@ def test_plan_edit_blocks_approval_or_build_transition(tmp_path, approval_record
 
 
 def assert_installed_review_contract(installation: Path) -> None:
-    for role in ("arbiter", "code-reviewer", "review-arbiter"):
+    helper = Path("scripts/quest_review_scope.py")
+    assert (installation / helper).read_bytes() == (ROOT / helper).read_bytes()
+    for role in ("arbiter", "code-reviewer", "review-arbiter", "builder", "fixer"):
         instructions = Path(".skills/quest/agents") / f"{role}.md"
         assert (installation / instructions).read_bytes() == (
             ROOT / instructions
@@ -278,7 +280,9 @@ def assert_installed_review_contract(installation: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    "installed_candidate", ["bd04d7a", "d99e7b8", "c3c5ff3", "1.13.1"], indirect=True
+    "installed_candidate",
+    ["1d605f6", "bd04d7a", "d99e7b8", "c3c5ff3", "1.13.1"],
+    indirect=True,
 )
 def test_direct_upgrade_requires_legacy_approval_and_preserves_completed_build(
     installed_candidate, tmp_path
