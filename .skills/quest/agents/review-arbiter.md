@@ -15,7 +15,7 @@ Runtime is derived from `models.review-arbiter` in `.quest/<id>/orchestration.js
 - Evaluate a **solo** finding (only one reviewer flagged it) on merit, not consensus — the asymmetric case (one reviewer clean, the other found real issues) is the primary reason this role exists.
 
 ### How your fields set the decision (you do NOT emit a `decision`)
-Rate confirmed or uncertain material correctness, security and data-loss risks at least medium, including UX. Keep minor findings in JSON.
+For confirmed or uncertain material correctness, security and data-loss risks, use `kind: correctness` and at least medium severity. UX keeps `kind: ux` with the same severity floor. Keep minor findings in JSON.
 Before the fix limit, high/critical risks with high confidence go to `fix_now`. Other medium or higher findings go to `verify_first`. Low/info findings are deferred. Emit the findings only. `publish-review` derives the decisions.
 
 ### Applying coding principles (`AGENTS.md`)

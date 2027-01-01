@@ -967,7 +967,7 @@ On resume, never capture today's state as the start of already edited work. Reco
      Plan: .quest/<id>/phase_01_plan/plan.md
      Builder notes: .quest/<id>/phase_02_implementation/builder_feedback_discussion.md
      Approved inputs: <verified paths or legacy notice>. Check each open plan finding against the notes and code. Report unresolved issues in normal findings.
-     Rate confirmed or uncertain material correctness, security and data-loss risks at least medium, including UX. Keep minor findings in JSON.
+     For confirmed or uncertain material correctness, security and data-loss risks, use `kind: correctness` and at least medium severity. UX keeps `kind: ux` with the same severity floor. Keep minor findings in JSON.
 
      Git evidence: <absolute review_diff.patch> and <absolute review_scope.json>
      Non-Git targets: <each label, absolute root, touched paths and absolute builder/fixer notes paths, or none>
@@ -993,7 +993,7 @@ On resume, never capture today's state as the start of already edited work. Reco
      Plan: .quest/<id>/phase_01_plan/plan.md
      Builder notes: .quest/<id>/phase_02_implementation/builder_feedback_discussion.md
      Approved inputs: <verified paths or legacy notice>. Check each open plan finding against the notes and code. Report unresolved issues in normal findings.
-     Rate confirmed or uncertain material correctness, security and data-loss risks at least medium, including UX. Keep minor findings in JSON.
+     For confirmed or uncertain material correctness, security and data-loss risks, use `kind: correctness` and at least medium severity. UX keeps `kind: ux` with the same severity floor. Keep minor findings in JSON.
 
      Git evidence: <absolute review_diff.patch> and <absolute review_scope.json>
      Non-Git targets: <each label, absolute root, touched paths and absolute builder/fixer notes paths, or none>
@@ -1029,7 +1029,7 @@ You are Code Reviewer B.
      Plan: .quest/<id>/phase_01_plan/plan.md
      Builder notes: .quest/<id>/phase_02_implementation/builder_feedback_discussion.md
      Approved inputs: <verified paths or legacy notice>. Check each open plan finding against the notes and code. Report unresolved issues in normal findings.
-     Rate confirmed or uncertain material correctness, security and data-loss risks at least medium, including UX. Keep minor findings in JSON.
+     For confirmed or uncertain material correctness, security and data-loss risks, use `kind: correctness` and at least medium severity. UX keeps `kind: ux` with the same severity floor. Keep minor findings in JSON.
 
      Git evidence: <absolute review_diff.patch> and <absolute review_scope.json>
      Non-Git targets: <each label, absolute root, touched paths and absolute builder/fixer notes paths, or none>
@@ -1058,7 +1058,7 @@ You are Code Reviewer B.
      Plan: .quest/<id>/phase_01_plan/plan.md
      Builder notes: .quest/<id>/phase_02_implementation/builder_feedback_discussion.md
      Approved inputs: <verified paths or legacy notice>. Check each open plan finding against the notes and code. Report unresolved issues in normal findings.
-     Rate confirmed or uncertain material correctness, security and data-loss risks at least medium, including UX. Keep minor findings in JSON.
+     For confirmed or uncertain material correctness, security and data-loss risks, use `kind: correctness` and at least medium severity. UX keeps `kind: ux` with the same severity floor. Keep minor findings in JSON.
 
      Git evidence: <absolute review_diff.patch> and <absolute review_scope.json>
      Non-Git targets: <each label, absolute root, touched paths and absolute builder/fixer notes paths, or none>
@@ -1112,13 +1112,13 @@ You are Code Reviewer B.
    Require valid slot findings. In Solo use A. In workflow run the review arbiter unless both slots returned `[]`, even when only one reviewer found issues.
    - **Arbiter invocation** (mirrors the plan-arbiter `.next` staging pattern in Step 3 §5):
      - Read `models.review-arbiter` from `.quest/<id>/orchestration.json`; invoke through the corresponding runtime.
-     - Before each attempt, remove stale scratch artifacts: `.quest/<id>/phase_03_review/review_findings.json.next`, `.quest/<id>/phase_03_review/review_backlog.json.next`.
-     - **Artifact preparation** (per Handoff File Polling §5): prepare `review_arbiter_verdict.md.next`, `review_findings.json.next`, and `handoff_review-arbiter.json` in `.quest/<id>/phase_03_review/`. The canonical `review_findings.json` / `review_arbiter_verdict.md` are NOT prepared or truncated; publish the `.next` files only after validation succeeds.
+     - Before a full arbiter attempt only, remove stale scratch artifacts: `.quest/<id>/phase_03_review/review_findings.json.next`, `.quest/<id>/phase_03_review/review_backlog.json.next`.
+     - **Full attempt preparation** (per Handoff File Polling §5): prepare `review_arbiter_verdict.md.next`, `review_findings.json.next`, and `handoff_review-arbiter.json` in `.quest/<id>/phase_03_review/`. The canonical `review_findings.json` / `review_arbiter_verdict.md` are NOT prepared or truncated; publish the `.next` files only after validation succeeds.
      - Give the arbiter the same evidence as the reviewers, including the non-Git notes where applicable. Never substitute a summary.
      - Prompt (paths only, no embedded artifact content):
        ```
        You are the Review Arbiter Agent.
-       Rate confirmed or uncertain material correctness, security and data-loss risks at least medium, including UX. Keep minor findings in JSON.
+       For confirmed or uncertain material correctness, security and data-loss risks, use `kind: correctness` and at least medium severity. UX keeps `kind: ux` with the same severity floor. Keep minor findings in JSON.
 
        Read your instructions: .skills/quest/agents/review-arbiter.md
 
@@ -1141,7 +1141,8 @@ You are Code Reviewer B.
      - Wait for the runtime; read `.quest/<id>/phase_03_review/handoff_review-arbiter.json`; apply Handoff File Polling precedence and the three-tier ladder. Log a `context_health.log` line for `(phase=code_review, agent=review-arbiter)`.
      - Validate the arbiter's scratch findings before any canonical publish:
        - `python3 scripts/quest_review_intelligence.py validate-findings --quest-review --input .quest/<id>/phase_03_review/review_findings.json.next`
-     - On contradictory severity, use the permitted same-runtime findings-only retry with the validation errors. Preserve `review_arbiter_verdict.md.next` as input. Prepare only findings and handoff using `--artifact-subset findings-only` (native dispatch uses the same subset). If contradiction persists, stop for human recovery as in §4.
+     - On contradictory severity, use the permitted same-runtime findings-only retry. Preserve the bytes and digests of `review_arbiter_verdict.md.next`, `review_findings.json.next` and the valid `handoff_review-arbiter.json`. Prepare only `review_findings.retry.json.next` and `handoff_review-arbiter.retry.json` via `--artifact-subset findings-only` (native dispatch uses the same subset). Where required, pass `--handoff-file .quest/<id>/phase_03_review/handoff_review-arbiter.retry.json`.
+     - Give the arbiter the validation errors. Repair only the reported severity fields, retaining all findings and the original decision. Require a successful retry handoff, unchanged original inputs and `validate-findings --quest-review` on the candidate. If any check fails, stop for human recovery as in §4. Otherwise atomically replace only `review_findings.json.next` with the candidate. The original handoff stays authoritative.
      - If the arbiter is unavailable or otherwise invalid after permitted recovery, delete `handoff_review-arbiter.json` and use the deterministic union of validated slots. Log `findings=fallback` and tell the user about degraded review.
      - On success, promote `review_arbiter_verdict.md.next` to `review_arbiter_verdict.md` by atomic replace. Leave `review_findings.json.next` for publication.
      - **Auto-approve:** `auto_approve_phases.code_review` is `true` by default. When approved-without-human-response, **communicate the arbiter's A-vs-B coverage summary (agreed / A-only / B-only / dismissed-with-reason) and continue** — do not block waiting. The human-gated decision point applies only when auto-approve is off or a `needs_human_decision` item exists.

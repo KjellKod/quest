@@ -164,8 +164,9 @@ def test_saved_round_cannot_lose_or_invent_findings(tmp_path, damage):
     slot(q, "code-reviewer-a", findings)
     write(p / "review_findings.json", findings)
     backlog = ri.build_review_backlog(findings, at_loop_cap=False)
-    for item in backlog["items"]:
-        item["decision"] = "defer"
+    # Legacy reviews can contain a mixture of deferred and dropped findings.
+    backlog["items"][0]["decision"] = "defer"
+    backlog["items"][1]["decision"] = "drop"
     write(p / "review_backlog.json", backlog)
     before = (p / "review_backlog.json").read_bytes()
     run(q, "check-review", "--complete")

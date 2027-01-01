@@ -156,7 +156,16 @@ def test_invalid_findings_retry_preserves_original_review(tmp_path, role, ux_fin
     retry = expected_artifacts_for_role(
         tmp_path, "code_review", role, artifact_subset="findings-only"
     )
+    handoff.write_bytes(b'{"status":"complete","next":"fixer"}')
+    before = (findings.read_bytes(), handoff.read_bytes())
     prepare_artifact_files(retry, quest_dir=tmp_path, role=role)
-    assert set(retry) == {findings, handoff}
-    assert findings.read_bytes() == b""
+    if role == "review-arbiter":
+        assert [path.name for path in retry] == [
+            "review_findings.retry.json.next",
+            "handoff_review-arbiter.retry.json",
+        ]
+        assert (findings.read_bytes(), handoff.read_bytes()) == before
+    else:
+        assert set(retry) == {findings, handoff}
+        assert findings.read_bytes() == b""
     assert prose.read_bytes() == original

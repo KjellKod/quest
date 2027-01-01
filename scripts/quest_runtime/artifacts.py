@@ -66,12 +66,11 @@ ROLE_ARTIFACT_SUBSETS: dict[tuple[str, str], tuple[str, ...]] = {
         "review_findings_code-reviewer-b.json",
         "handoff_code-reviewer-b.json",
     ),
+    # Arbiter repairs preserve the rejected findings and authoritative handoff.
     ("review-arbiter", "findings-only"): (
-        "review_findings.json.next",
-        "handoff_review-arbiter.json",
+        "review_findings.retry.json.next",
+        "handoff_review-arbiter.retry.json",
     ),
-    # A findings repair reads the rejected ordinary .next artifacts, so its
-    # writable outputs must use distinct paths until validation succeeds.
     (
         "arbiter",
         "findings-only",
