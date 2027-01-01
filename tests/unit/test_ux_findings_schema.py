@@ -139,15 +139,15 @@ def test_reviewer_repair_scopes_runner_and_native_outputs() -> None:
     assert 'artifact_subset="findings-only"' in retry
 
 
-@pytest.mark.parametrize("slot", ["a", "b"])
-def test_invalid_findings_retry_preserves_original_review(tmp_path, slot, ux_finding):
-    role = f"code-reviewer-{slot}"
+@pytest.mark.parametrize(
+    "role", ["code-reviewer-a", "code-reviewer-b", "review-arbiter"]
+)
+def test_invalid_findings_retry_preserves_original_review(tmp_path, role, ux_finding):
     paths = expected_artifacts_for_role(tmp_path, "code_review", role)
     prepare_artifact_files(paths, quest_dir=tmp_path, role=role)
-    prose = tmp_path / "phase_03_review" / f"review_{role}.md"
+    prose, findings, handoff = paths
     original = b"[1] Missing keyboard focus ring.\r\n"
     prose.write_bytes(original)
-    findings = prose.with_name(f"review_findings_{role}.json")
     ux_finding.pop("principle_id")
     findings.write_text(json.dumps([ux_finding]))
     errors = validate_findings(json.loads(findings.read_text()))
@@ -156,7 +156,16 @@ def test_invalid_findings_retry_preserves_original_review(tmp_path, slot, ux_fin
     retry = expected_artifacts_for_role(
         tmp_path, "code_review", role, artifact_subset="findings-only"
     )
+    handoff.write_bytes(b'{"status":"complete","next":"fixer"}')
+    before = (findings.read_bytes(), handoff.read_bytes())
     prepare_artifact_files(retry, quest_dir=tmp_path, role=role)
-    assert set(retry) == {findings, findings.with_name(f"handoff_{role}.json")}
-    assert findings.read_bytes() == b""
+    if role == "review-arbiter":
+        assert [path.name for path in retry] == [
+            "review_findings.retry.json.next",
+            "handoff_review-arbiter.retry.json",
+        ]
+        assert (findings.read_bytes(), handoff.read_bytes()) == before
+    else:
+        assert set(retry) == {findings, handoff}
+        assert findings.read_bytes() == b""
     assert prose.read_bytes() == original

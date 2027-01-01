@@ -396,7 +396,7 @@ If the user provides a quest ID matching either supported Quest ID format (`<slu
    - `phase: presenting` → proceed to Step 3.5 (Interactive Presentation)
    - `phase: presentation_complete` → proceed to Step 4, reuse a verified recorded approval or ask once when approval is missing
    - `phase: building` → preserve and validate completed builder output, then route to review without restarting Build. If dispatch is still pending, use Step 4 approval and dispatch checks before invoking the builder
-   - `phase: reviewing` → check if fixes needed
+   - `phase: reviewing`, run `python3 scripts/quest_review_intelligence.py check-review --quest-dir .quest/<id>`. On success, preserve saved decisions (including older rounds) and resume Step 5 deferred logging and routing. Never republish on resume. If publication was interrupted or evidence is missing, stale or inconsistent, preserve the files and ask for repair or a fresh review. Only for an explicitly requested new review, run `python3 scripts/quest_state.py --quest-dir .quest/<id> --transition reviewing --expect-phase reviewing` and repeat Step 5. Keep the fix counter.
    - `phase: complete` → show summary
 
 ### Step 1: Precondition Check
@@ -967,6 +967,7 @@ On resume, never capture today's state as the start of already edited work. Reco
      Plan: .quest/<id>/phase_01_plan/plan.md
      Builder notes: .quest/<id>/phase_02_implementation/builder_feedback_discussion.md
      Approved inputs: <verified paths or legacy notice>. Check each open plan finding against the notes and code. Report unresolved issues in normal findings.
+     For confirmed or uncertain material correctness, security and data-loss risks, use `kind: correctness` and at least medium severity. UX keeps `kind: ux` with the same severity floor. Keep minor findings in JSON.
 
      Git evidence: <absolute review_diff.patch> and <absolute review_scope.json>
      Non-Git targets: <each label, absolute root, touched paths and absolute builder/fixer notes paths, or none>
@@ -992,6 +993,7 @@ On resume, never capture today's state as the start of already edited work. Reco
      Plan: .quest/<id>/phase_01_plan/plan.md
      Builder notes: .quest/<id>/phase_02_implementation/builder_feedback_discussion.md
      Approved inputs: <verified paths or legacy notice>. Check each open plan finding against the notes and code. Report unresolved issues in normal findings.
+     For confirmed or uncertain material correctness, security and data-loss risks, use `kind: correctness` and at least medium severity. UX keeps `kind: ux` with the same severity floor. Keep minor findings in JSON.
 
      Git evidence: <absolute review_diff.patch> and <absolute review_scope.json>
      Non-Git targets: <each label, absolute root, touched paths and absolute builder/fixer notes paths, or none>
@@ -1027,6 +1029,7 @@ You are Code Reviewer B.
      Plan: .quest/<id>/phase_01_plan/plan.md
      Builder notes: .quest/<id>/phase_02_implementation/builder_feedback_discussion.md
      Approved inputs: <verified paths or legacy notice>. Check each open plan finding against the notes and code. Report unresolved issues in normal findings.
+     For confirmed or uncertain material correctness, security and data-loss risks, use `kind: correctness` and at least medium severity. UX keeps `kind: ux` with the same severity floor. Keep minor findings in JSON.
 
      Git evidence: <absolute review_diff.patch> and <absolute review_scope.json>
      Non-Git targets: <each label, absolute root, touched paths and absolute builder/fixer notes paths, or none>
@@ -1055,6 +1058,7 @@ You are Code Reviewer B.
      Plan: .quest/<id>/phase_01_plan/plan.md
      Builder notes: .quest/<id>/phase_02_implementation/builder_feedback_discussion.md
      Approved inputs: <verified paths or legacy notice>. Check each open plan finding against the notes and code. Report unresolved issues in normal findings.
+     For confirmed or uncertain material correctness, security and data-loss risks, use `kind: correctness` and at least medium severity. UX keeps `kind: ux` with the same severity floor. Keep minor findings in JSON.
 
      Git evidence: <absolute review_diff.patch> and <absolute review_scope.json>
      Non-Git targets: <each label, absolute root, touched paths and absolute builder/fixer notes paths, or none>
@@ -1084,13 +1088,14 @@ You are Code Reviewer B.
 
    **Per-slot findings gate (fail closed on the contract, fail open on the value):**
    The canonical findings JSON is a hard contract like `handoff.json` — always required, validated per-slot the moment a reviewer returns, never silently repaired by the orchestrator. After reading a slot's `handoff.json` and confirming its review markdown exists, immediately validate **that slot's** findings file (do NOT wait for the merged/adjudicated file in §5):
-   - `python3 scripts/quest_review_intelligence.py validate-findings --input .quest/<id>/phase_03_review/review_findings_code-reviewer-<slot>.json`
+   - `python3 scripts/quest_review_intelligence.py validate-findings --quest-review --input .quest/<id>/phase_03_review/review_findings_code-reviewer-<slot>.json`
    - Key the gate off the **exit code and structured `{"ok": ..., "count": ..., "errors": [...]}` payload** — never parse a traceback. A missing, empty (zero-byte), unparsable, or wrong-shape findings file all return `ok: false` + non-zero exit and are treated as a **non-compliant return** for that slot. An explicit `[]` (clean review) is valid and passes.
+   - Treat an explicit contradiction (`kind: correctness` with low/info) as a validation failure. Send the errors with the retry. Never infer severity from keywords.
    - On a non-compliant slot, apply its runtime-specific **Handoff File Polling** policy (Codex failure policy or Claude ladder) with two findings-specific refinements:
      - **The retry is "structure the review you already wrote," not a fresh review.** If a valid prose review exists for the slot (`review_code-reviewer-<slot>.md` is present and non-empty), re-invoke the **same reviewer** with: *"You already wrote `review_code-reviewer-<slot>.md`. Leave it untouched. Emit the structured findings JSON from it into `review_findings_code-reviewer-<slot>.json` (`[]` if clean) and write a fresh `handoff_code-reviewer-<slot>.json` for this slot."* The reviewer transcribes its own prose. The orchestrator MUST NOT hand-author or invent the findings file.
      - **Preserve the written review.** For all runner-dispatched reviewers (Claude, Codex and Antigravity), pass `--artifact-subset findings-only` on the retry. For native Codex, resolve `expected_artifacts_for_role(quest_dir, "code_review", agent, artifact_subset="findings-only")` before preparing files. Only prepare and overwrite `review_findings_code-reviewer-<slot>.json` and `handoff_code-reviewer-<slot>.json`. Require a fresh handoff declaring the repaired findings. Keep the markdown review byte-for-byte intact as input.
      - **Codex recovery keeps the saved runtime and settings.** A findings failure permits only the same-settings artifact repair under the Codex failure policy. Any different runtime requires an explicit user choice; do not silently dispatch Claude. Preserve available prose for the human decision below.
-   - **When recovery genuinely fails** (the permitted structure-from-prose retry, and any explicitly chosen further recovery, still yield no valid findings), do not silently drop the slot. Reuse the `needs_human_decision` presentation (Step 5 §6 below) with the prose review attached and the other slot's valid findings surfaced, letting the human choose: proceed with the valid slot and attach the prose as an unstructured backlog note; triage the prose with the human now (explicit, logged as degraded); re-run the slot; or pause. A hard `blocked` state remains only for "user chose pause" or the truly nothing-salvageable case (both slots failed AND no prose). Governing rule: **fail closed on the contract, fail open on the value** — never fabricate structured data, but never discard the human-readable review the reviewer actually wrote.
+   - **When recovery genuinely fails**, show `needs_human_decision` with all available prose and findings. Let the user triage the prose, proceed with the valid slot and an unstructured note for manual work, rerun, or pause. Log degraded decisions. Never fabricate findings or complete without valid evidence, even under auto-approval.
    - **Findings-compliance logging:** record the per-slot outcome in `context_health.log` using the findings-compliance vocabulary (see the Context health logging format): `findings=found` (valid on first return), `findings=found_retry` (valid after the structure-from-prose retry), `findings=fallback` (valid only after cross-runtime fallback, or after the arbiter fail-open path in §5), or `findings=missing_block` (recovery genuinely failed → human decision / block).
    - **Solo mode:** only Reviewer A ran; validate Reviewer A's slot file with the same gate. There is no Reviewer B slot to validate.
 
@@ -1104,18 +1109,16 @@ You are Code Reviewer B.
 
 5. **Adjudicate (workflow) or merge (solo), then build decisions backlog:**
 
-   Both per-slot findings files have already passed the **per-slot findings gate** (§4). This stage produces the phase-level canonical `review_findings.json`, then runs `validate-findings` + `build-backlog` unchanged.
-
-   **Workflow mode — review-arbiter REPLACES `merge-findings`:** the arbiter judges each finding's truth against the diff; deterministic `build-backlog` still classifies the survivors.
-   - **Skip the arbiter ONLY when both reviewers returned empty (`[]` / `[]`)** — use the deterministic `merge-findings` passthrough below (it yields `[]`). Otherwise (any non-empty slot), **always run the arbiter**, including the asymmetric case (A clean, B found N) that is the primary reason this role exists. Do not try to detect "identical non-empty findings".
+   Require valid slot findings. In Solo use A. In workflow run the review arbiter unless both slots returned `[]`, even when only one reviewer found issues.
    - **Arbiter invocation** (mirrors the plan-arbiter `.next` staging pattern in Step 3 §5):
      - Read `models.review-arbiter` from `.quest/<id>/orchestration.json`; invoke through the corresponding runtime.
-     - Before each attempt, remove stale scratch artifacts: `.quest/<id>/phase_03_review/review_findings.json.next`, `.quest/<id>/phase_03_review/review_backlog.json.next`.
-     - **Artifact preparation** (per Handoff File Polling §5): prepare `review_arbiter_verdict.md.next`, `review_findings.json.next`, and `handoff_review-arbiter.json` in `.quest/<id>/phase_03_review/`. The canonical `review_findings.json` / `review_arbiter_verdict.md` are NOT prepared or truncated; publish the `.next` files only after validation succeeds.
+     - Before a full arbiter attempt only, remove stale scratch artifacts: `.quest/<id>/phase_03_review/review_findings.json.next`, `.quest/<id>/phase_03_review/review_backlog.json.next`.
+     - **Full attempt preparation** (per Handoff File Polling §5): prepare `review_arbiter_verdict.md.next`, `review_findings.json.next`, and `handoff_review-arbiter.json` in `.quest/<id>/phase_03_review/`. The canonical `review_findings.json` / `review_arbiter_verdict.md` are NOT prepared or truncated; publish the `.next` files only after validation succeeds.
      - Give the arbiter the same evidence as the reviewers, including the non-Git notes where applicable. Never substitute a summary.
      - Prompt (paths only, no embedded artifact content):
        ```
        You are the Review Arbiter Agent.
+       For confirmed or uncertain material correctness, security and data-loss risks, use `kind: correctness` and at least medium severity. UX keeps `kind: ux` with the same severity floor. Keep minor findings in JSON.
 
        Read your instructions: .skills/quest/agents/review-arbiter.md
 
@@ -1137,33 +1140,27 @@ You are Code Reviewer B.
        ```
      - Wait for the runtime; read `.quest/<id>/phase_03_review/handoff_review-arbiter.json`; apply Handoff File Polling precedence and the three-tier ladder. Log a `context_health.log` line for `(phase=code_review, agent=review-arbiter)`.
      - Validate the arbiter's scratch findings before any canonical publish:
-       - `python3 scripts/quest_review_intelligence.py validate-findings --input .quest/<id>/phase_03_review/review_findings.json.next`
-     - **Arbiter failure → fail open to deterministic merge (Q4):** if the arbiter fails (block, missing/unparsable handoff after the ladder, or `validate-findings` on `.next` still fails) after its permitted recovery (Codex: one eligible same-settings artifact retry, no automatic cross-runtime attempt), FALL OPEN to the deterministic `merge-findings` union below. **Delete `handoff_review-arbiter.json`** so the Step 6 completion safety check does not mistake a failed-open run's leftover `complete` handoff for a trustworthy arbiter verdict (the canonical findings now come from the deterministic merge, so the per-reviewer signal must apply). Log the degradation and surface a one-line degraded note to the user (`Review arbiter unavailable — fell back to deterministic merge-findings union for this round`), record `findings=fallback` for the phase in `context_health.log`. The fallback still runs `validate-findings` + `build-backlog` afterward (fail open on the value, NOT around the gates).
-     - On arbiter success: publish atomically only after `validate-findings` on `.next` passes:
-       - `os.replace(".quest/<id>/phase_03_review/review_arbiter_verdict.md.next", ".quest/<id>/phase_03_review/review_arbiter_verdict.md")`
-       - `os.replace(".quest/<id>/phase_03_review/review_findings.json.next", ".quest/<id>/phase_03_review/review_findings.json")`
+       - `python3 scripts/quest_review_intelligence.py validate-findings --quest-review --input .quest/<id>/phase_03_review/review_findings.json.next`
+     - On contradictory severity, use the permitted same-runtime findings-only retry. Preserve the bytes and digests of `review_arbiter_verdict.md.next`, `review_findings.json.next` and the valid `handoff_review-arbiter.json`. Prepare only `review_findings.retry.json.next` and `handoff_review-arbiter.retry.json` via `--artifact-subset findings-only` (native dispatch uses the same subset). Where required, pass `--handoff-file .quest/<id>/phase_03_review/handoff_review-arbiter.retry.json`.
+     - Give the arbiter the validation errors. Repair only the reported severity fields, retaining all findings and the original decision. Require a successful retry handoff, unchanged original inputs and `validate-findings --quest-review` on the candidate. If any check fails, stop for human recovery as in §4. Otherwise atomically replace only `review_findings.json.next` with the candidate. The original handoff stays authoritative.
+     - If the arbiter is unavailable or otherwise invalid after permitted recovery, delete `handoff_review-arbiter.json` and use the deterministic union of validated slots. Log `findings=fallback` and tell the user about degraded review.
+     - On success, promote `review_arbiter_verdict.md.next` to `review_arbiter_verdict.md` by atomic replace. Leave `review_findings.json.next` for publication.
      - **Auto-approve:** `auto_approve_phases.code_review` is `true` by default. When approved-without-human-response, **communicate the arbiter's A-vs-B coverage summary (agreed / A-only / B-only / dismissed-with-reason) and continue** — do not block waiting. The human-gated decision point applies only when auto-approve is off or a `needs_human_decision` item exists.
 
-   **Deterministic merge passthrough (solo mode, dual-empty skip, or arbiter fail-open):**
-   - Workflow mode (dual-empty skip OR arbiter fail-open):
-     - `python3 scripts/quest_review_intelligence.py merge-findings --inputs .quest/<id>/phase_03_review/review_findings_code-reviewer-a.json .quest/<id>/phase_03_review/review_findings_code-reviewer-b.json --output .quest/<id>/phase_03_review/review_findings.json`
-   - Solo mode (single reviewer = nothing to adjudicate; the arbiter is skipped, mirroring plan-phase solo):
-     - `python3 scripts/quest_review_intelligence.py merge-findings --inputs .quest/<id>/phase_03_review/review_findings_code-reviewer-a.json --output .quest/<id>/phase_03_review/review_findings.json`
-
-   **Then, unchanged for all paths (arbiter publish, dual-empty skip, solo, or fail-open):**
-   - Validate the canonical phase-level findings:
-     - `python3 scripts/quest_review_intelligence.py validate-findings --input .quest/<id>/phase_03_review/review_findings.json`
-   - Build canonical review backlog (decision stage):
-     - `python3 scripts/quest_review_intelligence.py build-backlog --findings .quest/<id>/phase_03_review/review_findings.json --output .quest/<id>/phase_03_review/review_backlog.json`
+   **Publish once per new round, all paths:**
+   - `python3 scripts/quest_review_intelligence.py publish-review --quest-dir .quest/<id>` uses the validated arbiter findings (including its documented dismissals) or merges the applicable slots. It writes canonical `review_findings.json` and `review_backlog.json` for this round. Only at the fix limit add `--at-loop-cap` (Step 6).
+   - Before the limit, low/info with medium or high confidence and nonblank evidence are deferred as `minor`. Other low/info are deferred as `unconfirmed`. Neither starts a fix round. Material findings keep the usual verification and fix decisions.
+   - Run `python3 scripts/quest_review_intelligence.py check-review --quest-dir .quest/<id>` before routing. On any failure stop for human recovery as on resume.
    - Fixer intake is restricted to backlog entries with decision:
      - `fix_now`
      - `verify_first`
    - Deferred backlog handling:
-     - For entries with decision `defer`, append to `.quest/backlog/deferred_findings.jsonl` with lineage fields using `append-deferred`
+     - For `defer` entries run `python3 scripts/quest_review_intelligence.py append-deferred --findings .quest/<id>/phase_03_review/review_backlog.json --decision-filter defer --jsonl .quest/backlog/deferred_findings.jsonl --deferred-by-quest <id> --defer-reason "<reason>" --proposed-followup "<followup>"` before leaving the round.
      - (The review-arbiter additionally persists dismissed findings + rationale to a separate `.quest/backlog/dismissed_findings.jsonl` log — NOT the deferred reservoir, so dismissed findings are never rescanned as deferred work; see `review-arbiter.md`.)
 
 6. **Route after decisions stage:**
-   - **Safety check (re-anchored to the arbiter verdict — Q5):** In workflow mode, when the arbiter **ran and produced a trustworthy verdict**, the **arbiter's** verdict is the authoritative signal: if the arbiter handoff has `next: "fixer"` but the canonical backlog has no `fix_now`/`verify_first` items, warn the user: "Review arbiter flagged issues but canonical backlog is empty — review findings may be incomplete." In that case per-reviewer `next` hints are **diagnostic-only**. **When there is no trustworthy arbiter verdict — solo mode (no review-arbiter role), the workflow dual-empty fast path (`[]` / `[]`), OR the arbiter fail-open path (fell back to deterministic `merge-findings`) — the per-reviewer check applies instead:** if any reviewer handoff has `next: "fixer"` but the backlog has no actionable items, raise the same warning against the per-reviewer signal (the fail-open path has no arbiter verdict to anchor on, so reviewer hints must NOT be treated as diagnostic-only there). In all cases ask the user how to proceed (re-review or manually inspect and repair the findings/handoffs). Do not auto-transition to fixing with an empty actionable backlog, and do not offer `accept as-is` unless an explicit waiver path is added to the validator contract.
+   - Every completion runs `check-review --complete` through the state validator, even for clean handoffs. Findings and decisions must match by canonical key and strongest severity. With zero actionable items a `fixer` request requires nonempty, fully accounted low/info findings from the arbiter or, without one, from each requesting reviewer. Valid `[]` is clean only without such a request. Stop for human recovery on failure.
+   - At the fix limit, including on resume, present any remaining material findings for manual resolution before the normal routes below. Record deferred work and its rationale. A saved `defer` decision cannot clear an outstanding material `fixer` request. After manual fixes, use the fresh review path in Step 0 without resetting the counter. Never start another automatic fix round at the limit.
    - If `review_backlog.json` contains any `fix_now` or `verify_first` item:
      - Transition atomically: `python3 scripts/quest_state.py --quest-dir .quest/<id> --transition fixing --status in_progress --expect-phase reviewing`
      - Proceed to Step 6
@@ -1223,24 +1220,13 @@ You are Code Reviewer B.
    - Read `.quest/<id>/phase_03_review/handoff_fixer.json` for status/routing
    - Apply **Handoff File Polling**: Codex follows the **Codex failure policy**; Claude follows its existing runtime-specific ladder. Missing or invalid Codex artifacts block after the permitted same-settings retry, never become successful text fallback.
 
-3. **Clear stale handoff files:** Delete any existing `handoff_code-reviewer-a.json` (and `handoff_code-reviewer-b.json` and `handoff_review-arbiter.json` if workflow mode) in `.quest/<id>/phase_03_review/` to prevent stale data from the previous review iteration being read when the reviewers/arbiter are re-invoked. (Clearing the arbiter handoff also stops a prior round's `complete` verdict from being mistaken for this round's when the arbiter is skipped or falls open.)
+3. Confirm deferred findings from the previous review were saved. The transition clears stale slot evidence and invalidates the old canonical pair.
 
 4. **Atomic transition:** `python3 scripts/quest_state.py --quest-dir .quest/<id> --transition reviewing --status in_progress --expect-phase fixing` — if fails, report to user and STOP. Do NOT modify state.json manually.
 
 5. **Rebuild the complete review scope and re-invoke Code Reviewers** (same dispatch rules as Step 5 — solo dispatches only Reviewer A, workflow dispatches both)
 
-6. **Rebuild decisions backlog and enforce loop bounds:**
-   - Re-run Step 5 decisions stage (merge findings -> validate -> build `review_backlog.json` + alias).
-   - If backlog has no `fix_now`/`verify_first` items:
-     - Transition atomically: `python3 scripts/quest_state.py --quest-dir .quest/<id> --transition complete --status complete --expect-phase reviewing`
-     - Proceed to Step 7
-   - If actionable items remain:
-     - If `fix_iteration < max_fix_iterations`: loop back to step 1
-     - If `fix_iteration >= max_fix_iterations`:
-       - Rebuild backlog using at-cap policy (`--at-loop-cap`)
-       - Convert remaining findings to `defer` (accepted debt rationale) or `needs_human_decision`
-       - Append `defer` entries to `.quest/backlog/deferred_findings.jsonl`
-       - Warn user, ask to proceed manually or accept remaining items as deferred debt
+6. **Repeat Step 5 adjudication, publication and routing** with the same completion and human-decision gates. Below the limit, loop only for actionable items. At `fix_iteration >= max_fix_iterations`, publish with `--at-loop-cap` and follow Step 5 §6 for manual resolution.
 
 - **UI work:** see [UI Work Propagation](#ui-work-propagation-cross-cutting--applies-to-every-phase) at the top of this file — the rule is uniform across phases.
 
@@ -1274,6 +1260,7 @@ You are Code Reviewer B.
     - Files changed
       - If any target uses Git, report the final reviewed `review_scope.json` workspace-qualified paths, aggregate file count and LOC, even when the owner has no Git.
       - Also summarize each non-Git target from notes. Use `Changed source file list unavailable (no VCS)` only for targets without a known list. Always list quest artifact paths from the handoffs and state.
+    - List deferred minor and unconfirmed findings separately across all rounds (`deferred_findings.jsonl` by `deferred_by_quest` and `defer_group`).
     - Total iterations (plan + fix, from `state.json`)
     - Parallel execution stats (read from `.quest/<id>/logs/parallelism.log` if it exists — show each line)
     - Location of artifacts (will be archived to `.quest/archive/<id>/`)

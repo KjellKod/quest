@@ -8,6 +8,7 @@ import json
 import os
 import stat
 import tempfile
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -406,6 +407,25 @@ def transition_state(
             if request.get("lifecycle") == "planning":
                 request["lifecycle"] = "reviewed"
                 request["reviewed_at"] = utc_now_iso()
+        if target_phase == "reviewing" and actual_phase in {
+            "building",
+            "fixing",
+            "reviewing",
+        }:
+            # Keep the prior canonical pair for inspection, never as current evidence.
+            state["review_round"] = uuid.uuid4().hex
+            directory = root / "phase_03_review"
+            if directory.is_symlink():
+                raise StateError("symlink", directory)
+            for role in ("code-reviewer-a", "code-reviewer-b"):
+                (directory / f"review_findings_{role}.json").unlink(missing_ok=True)
+                (directory / f"handoff_{role}.json").unlink(missing_ok=True)
+            (directory / "handoff_review-arbiter.json").unlink(missing_ok=True)
+            (directory / "review_findings.json.next").unlink(missing_ok=True)
+        if actual_phase == "reviewing" and target_phase == "complete":
+            from .review_intelligence import review_round
+
+            review_round(root, state, complete=True)
         state["phase"] = target_phase
         for key, value in updates.items():
             if value is not None:

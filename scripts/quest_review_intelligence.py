@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import fcntl
 import json
 import sys
 from pathlib import Path
@@ -21,6 +22,7 @@ from quest_runtime.review_intelligence import (
     append_deferred_findings,
     build_review_backlog,
     merge_and_dedupe,
+    review_round,
     scan_deferred_backlog,
     utc_now_iso,
     validate_findings,
@@ -87,7 +89,8 @@ def _cmd_validate_findings(args: argparse.Namespace) -> int:
     # without parsing a traceback. The empty array [] remains valid input.
     input_path = Path(args.input)
     try:
-        findings = _extract_findings(_load_json(input_path))
+        data = _load_json(input_path)
+        findings = data if args.quest_review else _extract_findings(data)
     except FileNotFoundError:
         payload = {
             "ok": False,
@@ -112,10 +115,34 @@ def _cmd_validate_findings(args: argparse.Namespace) -> int:
         }
         print(json.dumps(payload, indent=2, sort_keys=True))
         return 1
-    errors = validate_findings(findings)
-    payload = {"ok": not errors, "count": len(findings), "errors": errors}
+    errors = validate_findings(findings, quest_review=args.quest_review)
+    payload = {
+        "ok": not errors,
+        "count": len(findings) if isinstance(findings, list) else 0,
+        "errors": errors,
+    }
     print(json.dumps(payload, indent=2, sort_keys=True))
     return 1 if errors else 0
+
+
+def _cmd_review_round(args: argparse.Namespace) -> int:
+    from quest_runtime.state import _lock_file, load_state, StateError
+
+    root = Path(args.quest_dir).resolve()
+    try:
+        with _lock_file(root / "state.json") as lock:
+            fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+            backlog = review_round(
+                root,
+                load_state(root),
+                publish=args.publish,
+                complete=args.complete,
+                at_loop_cap=args.at_loop_cap,
+            )
+    except (StateError, OSError) as exc:
+        raise ValueError(str(exc)) from exc
+    print(json.dumps({"ok": True, "count": len(backlog["items"])}))
+    return 0
 
 
 def _cmd_merge_findings(args: argparse.Namespace) -> int:
@@ -380,7 +407,22 @@ def parse_args() -> argparse.Namespace:
         "validate-findings", help="Validate canonical findings JSON"
     )
     validate.add_argument("--input", required=True, help="Path to findings JSON file")
+    validate.add_argument("--quest-review", action="store_true")
     validate.set_defaults(func=_cmd_validate_findings)
+
+    for name in ("publish-review", "check-review"):
+        command = subparsers.add_parser(name)
+        command.add_argument("--quest-dir", required=True)
+        command.set_defaults(
+            func=_cmd_review_round,
+            publish=name == "publish-review",
+            complete=False,
+            at_loop_cap=False,
+        )
+        if name == "publish-review":
+            command.add_argument("--at-loop-cap", action="store_true")
+        else:
+            command.add_argument("--complete", action="store_true")
 
     merge = subparsers.add_parser(
         "merge-findings", help="Merge and dedupe findings from multiple files"

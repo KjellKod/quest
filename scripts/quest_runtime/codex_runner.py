@@ -729,7 +729,9 @@ def _validate_handoff(paths: list[Path], quest_dir: Path, cwd: Path, agent: str)
             return "malformed_output"
         for path in paths:
             if "findings" in path.name and validate_findings(
-                json.loads(path.read_text(encoding="utf-8"))
+                json.loads(path.read_text(encoding="utf-8")),
+                quest_review=agent
+                in {"code-reviewer-a", "code-reviewer-b", "review-arbiter"},
             ):
                 return "malformed_output"
     except (ValueError, OSError, StateError, PlanIterationError):

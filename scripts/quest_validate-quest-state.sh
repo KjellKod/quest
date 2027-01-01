@@ -282,7 +282,7 @@ validate_transition() {
     "plan_reviewed->presenting") valid=true ;;
     "presenting->presentation_complete") valid=true ;;
     "presentation_complete->building") valid=true ;;
-    "building->reviewing") valid=true ;;
+    "building->reviewing"|"reviewing->reviewing") valid=true ;;
     "reviewing->fixing")   valid=true ;;
     "reviewing->complete") valid=true ;;
     "fixing->reviewing")   valid=true ;;
@@ -568,7 +568,6 @@ validate_plan_phase_backlog() {
 
 read_required_reviewer_handoff() {
   local handoff_file="$1"
-  local next_value=""
 
   if [ ! -f "$handoff_file" ]; then
     fail "Semantic check: handoff not found at $handoff_file"
@@ -590,12 +589,6 @@ read_required_reviewer_handoff() {
     return 1
   fi
 
-  next_value=$(jq -r '.next' "$handoff_file" 2>/dev/null)
-  if [ "$next_value" = "null" ]; then
-    next_value=""
-  fi
-
-  REQUIRED_HANDOFF_NEXT="$next_value"
   return 0
 }
 
@@ -761,65 +754,16 @@ validate_semantic_content() {
         fail "Semantic check: review backlog has $REVIEW_BACKLOG_HUMAN_DECISION_COUNT needs_human_decision item(s); cannot auto-complete"
       fi
 
-      # Safety check. Two separable concerns:
-      #  (1) The required reviewer handoffs must always be PRESENT and well-formed
-      #      (valid JSON, status=complete, next null|fixer) — validated in every
-      #      mode/path via read_required_reviewer_handoff.
-      #  (2) Whether a reviewer's next=fixer BLOCKS completion is conditional: it
-      #      is authoritative only when there is no trustworthy review-arbiter
-      #      verdict. Once the review-arbiter has adjudicated (handoff present and
-      #      complete), the arbiter's verdict is authoritative and per-reviewer
-      #      next hints are diagnostic-only (workflow.md Step 5, Q5). Solo mode,
-      #      the dual-empty skip, and the arbiter fail-open path have no trustworthy
-      #      arbiter verdict (the orchestrator deletes/clears handoff_review-arbiter.json
-      #      on fail-open and between rounds), so the per-reviewer next gate applies.
-
-      # (1) Always validate reviewer handoff presence/shape (and capture next).
-      local reviewer_a_handoff="$quest_dir/phase_03_review/handoff_code-reviewer-a.json"
-      local next_a
-      if ! read_required_reviewer_handoff "$reviewer_a_handoff"; then
-        return
-      fi
-      next_a="$REQUIRED_HANDOFF_NEXT"
-
-      local next_b=""
-      local has_reviewer_b=0
+      # Keep the handoff shape gates even when the arbiter dismissed everything.
+      read_required_reviewer_handoff "$quest_dir/phase_03_review/handoff_code-reviewer-a.json" || return
       if [ "$QUEST_MODE" != "solo" ]; then
-        has_reviewer_b=1
-        local reviewer_b_handoff="$quest_dir/phase_03_review/handoff_code-reviewer-b.json"
-        if ! read_required_reviewer_handoff "$reviewer_b_handoff"; then
-          return
-        fi
-        next_b="$REQUIRED_HANDOFF_NEXT"
+        read_required_reviewer_handoff "$quest_dir/phase_03_review/handoff_code-reviewer-b.json" || return
       fi
-
-      # Is there a trustworthy review-arbiter verdict this round?
-      local arbiter_handoff="$quest_dir/phase_03_review/handoff_review-arbiter.json"
-      local arbiter_trustworthy=0
-      local arbiter_next=""
-      if [ "$QUEST_MODE" != "solo" ] && [ -f "$arbiter_handoff" ] \
-        && jq empty "$arbiter_handoff" 2>/dev/null \
-        && jq -e 'has("status") and .status == "complete" and has("next") and (.next == null or .next == "fixer")' "$arbiter_handoff" >/dev/null 2>&1; then
-        arbiter_trustworthy=1
-        arbiter_next=$(jq -r '.next' "$arbiter_handoff" 2>/dev/null)
-        [ "$arbiter_next" = "null" ] && arbiter_next=""
-      fi
-
-      # (2) next-based gating.
-      if [ "$arbiter_trustworthy" -eq 1 ]; then
-        # Arbiter verdict authoritative; reviewer next hints are diagnostic-only.
-        if [ "$arbiter_next" = "fixer" ]; then
-          fail "Semantic check: review-arbiter requested fixes (next=fixer) but completion attempted"
-        fi
+      local review_check
+      if review_check=$(python3 "$SCRIPT_DIR/quest_review_intelligence.py" check-review --quest-dir "$quest_dir" --complete 2>&1); then
+        pass "Review findings and completion decisions agree"
       else
-        # No trustworthy arbiter verdict (solo / dual-empty skip / fail-open):
-        # the per-reviewer signal applies.
-        if [ "$next_a" = "fixer" ]; then
-          fail "Semantic check: code-reviewer-a requested fixes (next=fixer) but completion attempted"
-        fi
-        if [ "$has_reviewer_b" -eq 1 ] && [ "$next_b" = "fixer" ]; then
-          fail "Semantic check: code-reviewer-b requested fixes (next=fixer) but completion attempted"
-        fi
+        fail "Semantic check: $review_check"
       fi
       ;;
   esac

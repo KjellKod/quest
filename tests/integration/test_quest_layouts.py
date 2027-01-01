@@ -315,7 +315,7 @@ def assert_installed_review_contract(installation: Path) -> None:
 
 @pytest.mark.parametrize(
     "installed_candidate",
-    ["7b956e0", "1d605f6", "bd04d7a", "d99e7b8", "c3c5ff3", "1.13.1"],
+    ["67603ec", "7b956e0", "1d605f6", "bd04d7a", "d99e7b8", "c3c5ff3", "1.13.1"],
     indirect=True,
 )
 def test_direct_upgrade_requires_legacy_approval_and_preserves_completed_build(
@@ -646,17 +646,6 @@ def test_installed_full_and_solo_follow_one_owner_across_targets(
             q = plan(owner, mode, suffix)
             config = (q / "orchestration.json").read_bytes()
             p = q / "phase_03_review"
-            write(p / "review_findings.json", [])
-            write(
-                p / "review_backlog.json", build_review_backlog([], at_loop_cap=False)
-            )
-            for slot in ("ab" if mode == "workflow" else "a"):
-                (p / f"review_code-reviewer-{slot}.md").write_text("Clean")
-                write(
-                    p / f"handoff_code-reviewer-{slot}.json",
-                    dict(status="complete", next=None),
-                )
-                write(p / f"review_findings_code-reviewer-{slot}.json", [])
             phase = "plan"
             for target, cwd in [
                 ("plan_reviewed", repo_b),
@@ -688,6 +677,45 @@ def test_installed_full_and_solo_follow_one_owner_across_targets(
                         q / "phase_02_implementation/handoff.json",
                         dict(status="complete", next="code_review"),
                     )
+                if target == "complete":
+                    p.mkdir(exist_ok=True)
+                    minor = dict(
+                        finding_id="F1",
+                        source="code-reviewer-a",
+                        kind="code",
+                        severity="low",
+                        confidence="medium",
+                        path="doc.md",
+                        line=1,
+                        summary="Typo",
+                        why_it_matters="Readability",
+                        evidence=["Repeated word"],
+                        action="Remove word",
+                        needs_test=False,
+                        write_scope=["doc.md"],
+                        related_acceptance_criteria=[],
+                    )
+                    for slot in ("ab" if mode == "workflow" else "a"):
+                        findings = [minor] if mode == "solo" else []
+                        (p / f"review_code-reviewer-{slot}.md").write_text(
+                            "Typo" if findings else "Clean"
+                        )
+                        write(
+                            p / f"handoff_code-reviewer-{slot}.json",
+                            dict(status="complete", next="fixer" if findings else None),
+                        )
+                        write(
+                            p / f"review_findings_code-reviewer-{slot}.json", findings
+                        )
+                    published = run(
+                        cwd,
+                        sys.executable,
+                        scripts / "quest_review_intelligence.py",
+                        "publish-review",
+                        "--quest-dir",
+                        q,
+                    )
+                    assert published.returncode == 0, published.stderr
                 result = run(
                     cwd,
                     sys.executable,
