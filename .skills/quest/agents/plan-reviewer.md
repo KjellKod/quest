@@ -60,6 +60,8 @@ Review findings in markdown must use `[N]` format in current-review order, for e
 
 ## Output Contract
 
+Choose one route in both handoffs. The examples below show workflow mode, where both slots always return `arbiter`. In Solo, Reviewer A returns `planner` for a material gap requiring a revised plan or `builder` for approval. Separate remaining implementation obligations from resolved or optional suggestions. The builder and code reviewer will read the approved review.
+
 Before writing the handoff, read `.quest/<id>/state.json`. Set `plan_iteration` to the current `state.json.plan_iteration` integer and set `user_replan_generation` to `state.json.user_replan.generation`, or JSON `null` when `user_replan` is absent. The orchestrator also injects these resolved values into the dispatch prompt. Do not copy the literal example values below.
 
 **Step 1 — Write handoff.json** to your slot's path:

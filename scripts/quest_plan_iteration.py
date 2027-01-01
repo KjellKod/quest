@@ -30,6 +30,7 @@ def parse_args() -> argparse.Namespace:
     for command in (
         "snapshot",
         "cleanup-current",
+        "advance-solo",
         "publish-refinement",
         "verify-refinement",
     ):
@@ -45,8 +46,12 @@ def main() -> int:
         if args.command == "snapshot":
             result = snapshot_plan_iteration(args.quest_dir, args.iteration)
             print(result)
-        elif args.command == "cleanup-current":
-            cleanup_current(args.quest_dir, args.iteration)
+        elif args.command in {"cleanup-current", "advance-solo"}:
+            cleanup_current(
+                args.quest_dir,
+                args.iteration,
+                advance_solo=args.command == "advance-solo",
+            )
         elif args.command == "publish-refinement":
             result = publish_refinement(args.quest_dir, args.iteration)
             print(result)

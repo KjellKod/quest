@@ -864,6 +864,9 @@ def test_replan_lifecycle_advances_only_through_review_and_presentation(tmp_path
 
     (quest_dir / "phase_01_plan").mkdir()
     (quest_dir / "phase_01_plan/plan.md").write_text("Reviewed revised plan.\n")
+    from test_build_approval import publish_review
+
+    publish_review(quest_dir)
     reviewed = state_runtime.transition_state(
         quest_dir,
         target_phase="plan_reviewed",

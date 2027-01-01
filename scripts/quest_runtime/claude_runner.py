@@ -30,8 +30,8 @@ from quest_runtime.build_approval import (
     builder_plan_instruction,
 )
 from quest_runtime.orchestration import runtime_for_model
-from quest_runtime.plan_iterations import PlanIterationError
-from quest_runtime.state import StateError, utc_now_iso
+from quest_runtime.plan_iterations import PlanIterationError, plan_review_routes
+from quest_runtime.state import StateError, load_state, utc_now_iso
 
 # Runtime family names accepted by select_role_runtime in place of a model ID.
 RUNTIME_FAMILIES: frozenset[str] = frozenset({"claude", "codex", "antigravity"})
@@ -557,13 +557,23 @@ def resolve_claude_transport(transport: str) -> str:
     )
 
 
-def classify_handoff_file(path: str | Path) -> str:
+def classify_handoff_file(
+    path: str | Path, *, routes: tuple[str, ...] | None = None
+) -> str:
     handoff_path = Path(path)
     if not handoff_path.exists():
         return "missing"
     try:
-        json.loads(handoff_path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+        payload = json.loads(handoff_path.read_text(encoding="utf-8"))
+        if routes is not None:
+            if not isinstance(payload, dict):
+                return "unparsable"
+            if (
+                payload.get("status") == "complete"
+                and payload.get("next") not in routes
+            ):
+                return "invalid_route"
+    except (OSError, ValueError):
         return "unparsable"
     return "found"
 
@@ -758,6 +768,14 @@ def run_claude_role(
     resolved_quest_dir = resolve_path(cwd, quest_dir)
     resolved_prompt_file = resolve_path(cwd, prompt_file)
     resolved_handoff_file = resolve_path(cwd, handoff_file)
+    routes = None
+    if agent in {"plan-reviewer-a", "plan-reviewer-b"}:
+        try:
+            mode = load_state(resolved_quest_dir).get("quest_mode")
+        except StateError:
+            # A standalone bridge invocation cannot authorize Solo-only routes.
+            mode = None
+        routes = plan_review_routes(agent, mode)
     resolved_artifact_paths = [resolve_path(cwd, path) for path in artifact_paths or []]
     local_artifact_paths, external_artifact_paths = check_artifact_paths(
         resolved_artifact_paths,
@@ -765,13 +783,11 @@ def run_claude_role(
     )
     if agent == "builder":
         try:
-            plan = approved_plan(resolved_quest_dir, dispatch=True)
+            instructions = builder_plan_instruction(resolved_quest_dir)
             original_prompt = resolved_prompt_file.read_text(encoding="utf-8")
             bound_prompt = resolved_quest_dir / "logs" / "builder_approved_prompt.txt"
             bound_prompt.parent.mkdir(parents=True, exist_ok=True)
-            bound_prompt.write_text(
-                builder_plan_instruction(plan) + original_prompt, encoding="utf-8"
-            )
+            bound_prompt.write_text(instructions + original_prompt, encoding="utf-8")
             resolved_prompt_file = bound_prompt
         except (BuildApprovalError, StateError, OSError) as exc:
             return RunResult(
@@ -1012,7 +1028,7 @@ def run_claude_role(
                     stderr = f"{stderr}\n{sweep_warning}".strip()
     else:
         while time.monotonic() < deadline:
-            handoff_state = classify_handoff_file(resolved_handoff_file)
+            handoff_state = classify_handoff_file(resolved_handoff_file, routes=routes)
             artifacts_complete = (
                 not resolved_artifact_paths
                 or not any_artifact_missing_or_empty(resolved_artifact_paths)
@@ -1060,9 +1076,13 @@ def run_claude_role(
                 process.kill()
                 stdout, stderr = process.communicate()
 
-    handoff_state = classify_handoff_file(resolved_handoff_file)
+    handoff_state = classify_handoff_file(resolved_handoff_file, routes=routes)
     handoff_status = read_handoff_status(resolved_handoff_file)
     text_handoff = extract_text_handoff(stdout)
+    if routes and text_handoff and extract_text_status(text_handoff) == "complete":
+        route = re.search(r"^NEXT:\s*(\S+)", text_handoff, flags=re.MULTILINE)
+        if not route or route.group(1) not in routes:
+            text_handoff = None
     artifacts_complete = (
         not resolved_artifact_paths
         or not any_artifact_missing_or_empty(resolved_artifact_paths)
@@ -1141,6 +1161,9 @@ def run_claude_role(
         transport_fields["rejected_model"] = normalize_claude_cli_model(model)
     elif bg_status_kind or bg_exit_kind:
         result_kind = bg_status_kind or bg_exit_kind
+    elif handoff_state == "invalid_route":
+        result_kind = "malformed_output"
+        stderr = f"Invalid plan review route for {agent}.\n{stderr}".strip()
     elif handoff_state == "found" and not artifacts_complete:
         result_kind = "handoff_missing"
     else:
@@ -1228,7 +1251,8 @@ def run_claude_role(
         and result.source is None
         and not bg_failed
         and not bridge_effort_rejected
-        and result.result_kind not in {"model_rejected", "pin_mismatch"}
+        and result.result_kind
+        not in {"model_rejected", "pin_mismatch", "malformed_output"}
     ):
         append_context_health_log(
             resolved_quest_dir,

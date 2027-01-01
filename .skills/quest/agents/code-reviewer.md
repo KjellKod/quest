@@ -30,7 +30,7 @@ Whether a slot may ask questions depends on its **selected runtime** (`models.co
 - `.skills/code-reviewer/SKILL.md` (review skill)
 - `.skills/review-anti-patterns.md` (shared review anti-patterns)
 - Read the supplied `review_diff.patch` and `review_scope.json` for Git targets. Resolve paths through the workspace map. Use `label/path` for finding paths and notes. Copy the listed `write_scope` unchanged for deferred matching. Respect pre-existing edits marked as overlaps. For non-Git targets use the supplied notes and roots, with project-relative write scopes or absolute paths for outside projects.
-- `.quest/<id>/phase_02_implementation/builder_feedback_discussion.md` for touched files/tests when VCS is unavailable
+- `.quest/<id>/phase_02_implementation/builder_feedback_discussion.md` for touched files, tests and dispositions. Check each open obligation from the supplied approved review inputs against the implementation. Report remaining problems through normal findings. Skip when empty and respect any legacy gap notice.
 - `.quest/<id>/phase_03_review/review_fix_feedback_discussion.md` when present
 - Quest brief — **read fully; extract `ui_work` from `## Router Classification` before loading conditional skills. Treat missing as `false`.**
 - **If `ui_work` is absent from the brief (older format):** treat as `false` and skip the UX pass below.

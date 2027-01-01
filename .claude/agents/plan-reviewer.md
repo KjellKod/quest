@@ -30,7 +30,7 @@ Before starting work:
 
 ## Handoff Format
 
-When you are done, end your response with:
+Use the same route in JSON and text. The example shows workflow mode. In Solo, Reviewer A replaces `arbiter` with `builder` to approve or `planner` to request revision.
 
 ```
 ---HANDOFF---

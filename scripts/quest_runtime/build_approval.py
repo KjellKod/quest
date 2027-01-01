@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import fcntl
 import hashlib
+import json
 from pathlib import Path
 
 from .layout import quest_owner, read_settings
 from .plan_iterations import PlanIterationError, verify_plan_iteration_snapshot
+from .review_intelligence import validate_plan_phase_defaults, validate_review_backlog
 from .state import (
     PhaseMismatchError,
     _atomic_write_bytes,
@@ -72,6 +74,60 @@ def _pending_replan(state: dict[str, object]) -> bool:
     }
 
 
+def _review_inputs(root: Path, state: dict[str, object]) -> dict[str, str]:
+    """Bind published files to a completed decision from this plan round."""
+    phase = root / "phase_01_plan"
+    solo = state.get("quest_mode") == "solo"
+    request = state.get("user_replan")
+    generation = request.get("generation") if isinstance(request, dict) else None
+    routes = (
+        {"plan-reviewer-a": ("builder", "arbiter")}
+        if solo
+        else {
+            "plan-reviewer-a": ("arbiter",),
+            "plan-reviewer-b": ("arbiter",),
+            "arbiter": ("builder",),
+        }
+    )
+    names = (
+        ("review_plan-reviewer-a.md",)
+        if solo
+        else ("review_backlog.json", "arbiter_verdict.md")
+    )
+    hashes = {}
+    snapshot = root / "history/plan" / f"iteration-{_iteration(state):04d}"
+    try:
+        if snapshot.exists():
+            verify_plan_iteration_snapshot(root, _iteration(state))
+        for role, allowed in routes.items():
+            handoff = json.loads((phase / f"handoff_{role}.json").read_bytes())
+            if (
+                not isinstance(handoff, dict)
+                or handoff.get("status") != "complete"
+                or handoff.get("next") not in allowed
+                or handoff.get("plan_iteration") != _iteration(state)
+                or handoff.get("user_replan_generation") != generation
+            ):
+                raise BuildApprovalError("findings_decision_invalid")
+        for name in names:
+            path = phase / name
+            data = path.read_bytes()
+            if path.resolve() != path or not data.decode().strip():
+                raise BuildApprovalError("findings_invalid")
+            if snapshot.exists() and (snapshot / name).read_bytes() != data:
+                raise BuildApprovalError("findings_snapshot_mismatch")
+            if name == "review_backlog.json":
+                backlog = json.loads(data)
+                if validate_review_backlog(backlog) or validate_plan_phase_defaults(
+                    backlog
+                ):
+                    raise BuildApprovalError("findings_backlog_invalid")
+            hashes[name] = hashlib.sha256(data).hexdigest()
+    except (OSError, ValueError, PlanIterationError) as exc:
+        raise BuildApprovalError("findings_missing_or_invalid") from exc
+    return hashes
+
+
 def verify_build_approval(
     root: Path, state: dict[str, object], *, require_approved: bool = True
 ) -> Path:
@@ -101,6 +157,10 @@ def verify_build_approval(
         raise BuildApprovalError("frozen_plan_changed")
     if digest != hashlib.sha256(live).hexdigest():
         raise BuildApprovalError("live_plan_changed")
+    if "findings_sha256" in record and record["findings_sha256"] != _review_inputs(
+        root, state
+    ):
+        raise BuildApprovalError("findings_changed")
     if require_approved:
         if record.get("answer") != "approve":
             raise BuildApprovalError("approval_required")
@@ -127,9 +187,11 @@ def freeze_reviewed_plan(
         return
     live = _plan_bytes(root / "phase_01_plan/plan.md")
     snapshot = root / "history/plan" / f"iteration-{iteration:04d}"
+    inputs = {} if legacy else {"findings_sha256": _review_inputs(root, state)}
     if snapshot.exists():
         try:
-            verify_plan_iteration_snapshot(root, iteration)
+            if legacy:
+                verify_plan_iteration_snapshot(root, iteration)
         except PlanIterationError as exc:
             raise BuildApprovalError("reviewed_snapshot_invalid") from exc
         path = snapshot / "plan.md"
@@ -143,6 +205,7 @@ def freeze_reviewed_plan(
         else:
             _atomic_write_bytes(path, live)
     state["build_approval"] = {
+        **inputs,
         "plan_iteration": iteration,
         "plan_sha256": hashlib.sha256(live).hexdigest(),
         "plan_path": str(path),
@@ -230,9 +293,33 @@ def approved_plan(quest_dir: str | Path, *, dispatch: bool = False) -> Path:
         return verify_build_approval(root, state)
 
 
-def builder_plan_instruction(path: Path) -> str:
-    return (
-        f"Approved Build plan: {path}\n"
-        "Read and implement this verified frozen plan. "
-        "Use this plan path instead of the live phase_01_plan/plan.md.\n"
-    )
+def builder_plan_instruction(quest_dir: str | Path, *, review: bool = False) -> str:
+    """Give both roles the same verified inputs, never grant consent on resume."""
+    root = Path(quest_dir).resolve()
+    with _lock_file(root / "state.json") as lock:
+        fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+        state = load_state(root)
+        if state.get("phase") != ("reviewing" if review else "building"):
+            raise BuildApprovalError("phase_forbidden")
+        prefix = ""
+        # A completed pre-approval Build may already be in code review.
+        if not review or "build_approval" in state:
+            path = verify_build_approval(root, state)
+            if not review:
+                prefix = (
+                    f"Approved Build plan: {path}\n"
+                    "Read and implement this verified frozen plan. "
+                    "Use this plan path instead of the live phase_01_plan/plan.md.\n"
+                )
+        inputs = state.get("build_approval", {}).get("findings_sha256")
+        if inputs is None:
+            # Older approvals predate the binding. Never guess from filenames.
+            try:
+                inputs = _review_inputs(root, state)
+            except BuildApprovalError:
+                return (
+                    prefix
+                    + "Legacy plan findings unavailable. Disclose this gap and continue without them.\n"
+                )
+        paths = "\n".join(str(root / "phase_01_plan" / name) for name in inputs)
+        return prefix + f"Approved plan review inputs (open findings only):\n{paths}\n"

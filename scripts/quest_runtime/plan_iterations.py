@@ -11,7 +11,7 @@ import tempfile
 from pathlib import Path
 
 from .review_intelligence import validate_findings
-from .state import _lock_file, load_state
+from .state import _atomic_write_state, _lock_file, load_state, utc_now_iso
 
 
 class PlanIterationError(Exception):
@@ -86,6 +86,12 @@ def _has_plan_history(quest_dir: Path) -> bool:
     return any(history_root.glob("iteration-*/snapshot.json")) or any(
         history_root.glob("iteration-*/snapshot.sha256")
     )
+
+
+def plan_review_routes(agent: str, mode: object) -> tuple[str, ...]:
+    if mode == "solo" and agent == "plan-reviewer-a":
+        return ("builder", "planner", "arbiter")
+    return ("arbiter",)
 
 
 def _decision(quest_dir: Path, mode: str) -> str:
@@ -404,7 +410,9 @@ def snapshot_plan_iteration(quest_dir: str | Path, iteration: int) -> Path:
         return target
 
 
-def cleanup_current(quest_dir: str | Path, iteration: int) -> None:
+def cleanup_current(
+    quest_dir: str | Path, iteration: int, *, advance_solo: bool = False
+) -> None:
     """Remove repurposable current artifacts only after sealing iteration."""
 
     root = Path(quest_dir).resolve()
@@ -415,10 +423,31 @@ def cleanup_current(quest_dir: str | Path, iteration: int) -> None:
         if state.get("plan_iteration") != iteration:
             raise PlanIterationError("iteration_mismatch")
         verify_plan_iteration_snapshot(root, iteration)
+        if advance_solo:
+            archive = _iteration_dir(root, iteration)
+            reviewer = _read_json(archive / "handoff_plan-reviewer-a.json")
+            _validate_handoff_values(
+                reviewer, "plan-reviewer-a", iteration, _replan_generation(state)
+            )
+            if (
+                state.get("phase") != "plan"
+                or state.get("quest_mode") != "solo"
+                or reviewer.get("status") != "complete"
+                or reviewer.get("next") != "planner"
+                or _read_json(archive / "snapshot.json").get("mode") != "solo"
+            ):
+                raise PlanIterationError("solo_rejection_required")
         phase_dir = root / "phase_01_plan"
         for pattern in ("handoff*.json", "*.next"):
             for path in phase_dir.glob(pattern):
                 path.unlink(missing_ok=True)
+        if advance_solo:
+            state.update(
+                plan_iteration=iteration + 1,
+                status="in_progress",
+                updated_at=utc_now_iso(),
+            )
+            _atomic_write_state(state_path, state)
 
 
 def cleanup_current_plan_iteration(quest_dir: str | Path, iteration: int) -> None:

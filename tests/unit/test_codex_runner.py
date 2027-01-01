@@ -997,3 +997,87 @@ def test_role_rejects_runner_from_other_installation(cli, monkeypatch):
     )
     assert run_role(cli, quest)["result_kind"] == "precondition_failed"
     assert not (cli / "CAPTURE").exists()
+
+
+@pytest.mark.parametrize(
+    "mode,decision,accepted",
+    [
+        ("solo", "planner", True),
+        ("solo", "builder", True),
+        ("solo", "arbiter", True),
+        ("workflow", "arbiter", True),
+        ("workflow", "planner", False),
+        ("workflow", "builder", False),
+    ],
+)
+def test_plan_reviewer_routes_on_both_hosts(cli, monkeypatch, mode, decision, accepted):
+    from quest_runtime.claude_runner import run_claude_role
+
+    role = "plan-reviewer-a"
+    quest, paths, outputs = role_fixture(cli, monkeypatch, role, "plan_review")
+    (quest / "state.json").write_text(
+        json.dumps(dict(phase="plan", quest_mode=mode, plan_iteration=1))
+    )
+    handoff = next(p for p in paths if p.name.startswith("handoff"))
+    payload = dict(json.loads(outputs[str(handoff)]), next=decision)
+    outputs[str(handoff)] = json.dumps(payload)
+    monkeypatch.setenv("ROLE_OUTPUTS", json.dumps(outputs))
+    result = run_role(cli, quest, role, "plan_review")
+    assert result["result_kind"] == ("complete" if accepted else "malformed_output")
+
+    bridge = quest / "bridge.py"
+    bridge.write_text(
+        "import os,json,pathlib\n"
+        "for p,data in json.loads(os.environ['ROLE_OUTPUTS']).items():\n"
+        "    pathlib.Path(p).write_text(data)\n"
+        f"print('---HANDOFF---\\nSTATUS: complete\\nNEXT: {decision}')\n"
+    )
+    prompt = quest / "prompt"
+    prompt.write_text("Review the plan.")
+    result = run_claude_role(
+        cwd=quest,
+        quest_dir=quest,
+        phase="plan_review",
+        agent=role,
+        iteration=1,
+        prompt_file=prompt,
+        handoff_file=handoff,
+        bridge_script=bridge,
+        model="opus",
+        timeout=5,
+        permission_mode="bypassPermissions",
+        poll_interval=0.01,
+        artifact_paths=paths,
+        allow_text_fallback=True,
+    )
+    assert result.result_kind == ("handoff_json" if accepted else "malformed_output")
+
+
+def test_solo_resume_from_sealed_rejection_advances_once(cli, monkeypatch):
+    from quest_runtime.plan_iterations import snapshot_plan_iteration, cleanup_current
+    from test_plan_iteration_lifecycle import _write_completed_iteration
+
+    quest, paths, outputs = role_fixture(cli, monkeypatch, "planner", "plan")
+    phase = _write_completed_iteration(quest, mode="solo", decision="planner")
+    (phase / "review_plan-reviewer-a.md").write_text("Revise the migration.")
+    snapshot = snapshot_plan_iteration(quest, 1)
+    cleanup_current(quest, 1)
+    cmd = [
+        sys.executable,
+        ROOT / "scripts/quest_plan_iteration.py",
+        "advance-solo",
+        "--quest-dir",
+        quest,
+        "--iteration",
+        "1",
+    ]
+    subprocess.run(cmd, check=True)
+    assert subprocess.run(cmd).returncode != 0
+    assert json.loads((quest / "state.json").read_text())["plan_iteration"] == 2
+    handoff = next(str(p) for p in paths if p.name.startswith("handoff"))
+    outputs[handoff] = json.dumps(dict(json.loads(outputs[handoff]), plan_iteration=2))
+    monkeypatch.setenv("ROLE_OUTPUTS", json.dumps(outputs))
+    assert run_role(cli, quest, "planner", "plan")["result_kind"] == "complete"
+    assert (
+        snapshot / "review_plan-reviewer-a.md"
+    ).read_text() == "Revise the migration."

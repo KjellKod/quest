@@ -19,7 +19,7 @@ When running on Codex, this role is non-interactive:
 - Quest brief — **read fully; extract `ui_work` and `ui_work_evidence` from the `## Router Classification` JSON block before loading conditional skills. Treat missing `ui_work` as `false`.** A skim-to-acceptance-criteria read silently disables the UX pipeline.
 - Relevant architecture docs (as needed)
 - Deferred backlog match artifact when present: `.quest/<id>/phase_01_plan/deferred_backlog_matches.json`
-- **On iteration 2+:** Arbiter verdict with synthesized feedback (`.quest/<id>/phase_01_plan/arbiter_verdict.md`)
+- **On workflow refinement:** Arbiter verdict with synthesized feedback (`.quest/<id>/phase_01_plan/arbiter_verdict.md`)
 - **On workflow refinement iteration 2+:** verified `.quest/<id>/phase_01_plan/refinement_binding.json`. Echo its source iteration and verdict digest in the handoff. For a human replan, use only the current helper-owned `user_feedback.md` whose generation matches state.
 - **If the quest brief router classification has `ui_work: true`:** read `.skills/ux-context/SKILL.md` and follow its Step 1 role table — the planner row reads §2, §3, and §4.9 of `resources/ux-guidebook.md` (not the full guidebook; the stress-test is not loaded). When `ui_work_evidence` is non-empty, treat those files/areas as the primary surface to plan against. The UX Defaults emission protocol lives in the ux-context SKILL.md and is mandatory when this skill is loaded. If `ui_work` is absent from the brief (older brief format), default to `false` and do not load ux-context.
 
@@ -37,8 +37,8 @@ Apply the `AGENTS.md` principles: KISS, YAGNI, SRP, and DRY. Keep only work or f
 6. Write plan to `.quest/<quest_id>/phase_01_plan/plan.md` — the first lines MUST be your self-ID header (Agent/Model/Date/Quest ID) before any other content
 
 ### Subsequent invocations (refinement)
-1. Read the Arbiter's verdict and synthesized feedback
-2. Address **only** the issues the Arbiter raised — do not expand scope
+1. For automatic workflow refinement read the Arbiter verdict. For Solo revision use the sealed predecessor plan and Reviewer A review. For a human replan use current verified user feedback.
+2. Address **only** issues from that source. Do not expand scope.
 3. Update the plan in place (`.quest/<quest_id>/phase_01_plan/plan.md`)
 4. Note what changed at the top of the plan under a `## Revision Notes` section
 
@@ -51,15 +51,12 @@ The canonical inference rubric (prompt-signal → defaults) lives in `.skills/ux
 The plan-presentation menu in `workflow.md` already discloses to the user that `/sharpen ux-defaults` is available on `ui_work: true` quests — do not duplicate that pointer at the end of the emitted block.
 
 ## Refinement Rules
-- The Arbiter's feedback is the **only** input for refinement. Do not re-read raw reviewer notes.
-- Keep changes minimal and focused. If the Arbiter said 3 things, address exactly those 3 things.
-- Do not add features, complexity, or "improvements" the Arbiter did not ask for.
-- If you disagree with the Arbiter's feedback, note it in plain text above the handoff block instead of silently ignoring it.
+- In workflow mode use the synthesized verdict, never raw reviews. Keep changes focused. State disagreements above the handoff block.
 
 ## Input
 - Quest brief (markdown)
 - Codebase access (read-only for source, write to `.quest/` and `docs/implementation/`)
-- Arbiter verdict (on iteration 2+)
+- Applicable refinement input above (iteration 2+)
 
 ## Output Contract
 

@@ -63,8 +63,26 @@ def plan(owner, mode="workflow", suffix=""):
             p / "review_backlog.json",
             build_review_backlog([], phase="plan", at_loop_cap=False),
         )
+        for slot in ("a", "b"):
+            write(
+                p / f"handoff_plan-reviewer-{slot}.json",
+                dict(
+                    status="complete",
+                    next="arbiter",
+                    plan_iteration=1,
+                    user_replan_generation=None,
+                ),
+            )
     role = "arbiter" if mode == "workflow" else "plan-reviewer-a"
-    write(p / f"handoff_{role}.json", dict(status="complete", next="builder"))
+    write(
+        p / f"handoff_{role}.json",
+        dict(
+            status="complete",
+            next="builder",
+            plan_iteration=1,
+            user_replan_generation=None,
+        ),
+    )
     return q
 
 
@@ -215,6 +233,15 @@ def test_installed_approval_survives_resume_and_blocks_changed_dispatch(
                     assert dispatched_path.is_absolute()
                     assert dispatched_path.resolve() == frozen.resolve()
                     assert dispatched_path.read_bytes() == reviewed
+                    inputs = state_command(scripts, q, "--builder-inputs", cwd=cwd)
+                    assert inputs.returncode == 0, inputs.stderr
+                    assert str(dispatched_path) in inputs.stdout
+                    expected = (
+                        "review_plan-reviewer-a.md"
+                        if mode == "solo"
+                        else "review_backlog.json"
+                    )
+                    assert expected in inputs.stdout
                 (q / "phase_01_plan/plan.md").write_text(
                     "Unreviewed edit after approval"
                 )
@@ -264,7 +291,14 @@ def test_plan_edit_blocks_approval_or_build_transition(tmp_path, approval_record
 def assert_installed_review_contract(installation: Path) -> None:
     helper = Path("scripts/quest_review_scope.py")
     assert (installation / helper).read_bytes() == (ROOT / helper).read_bytes()
-    for role in ("arbiter", "code-reviewer", "review-arbiter", "builder", "fixer"):
+    for role in (
+        "plan-reviewer",
+        "arbiter",
+        "code-reviewer",
+        "review-arbiter",
+        "builder",
+        "fixer",
+    ):
         instructions = Path(".skills/quest/agents") / f"{role}.md"
         assert (installation / instructions).read_bytes() == (
             ROOT / instructions
@@ -281,7 +315,7 @@ def assert_installed_review_contract(installation: Path) -> None:
 
 @pytest.mark.parametrize(
     "installed_candidate",
-    ["1d605f6", "bd04d7a", "d99e7b8", "c3c5ff3", "1.13.1"],
+    ["7b956e0", "1d605f6", "bd04d7a", "d99e7b8", "c3c5ff3", "1.13.1"],
     indirect=True,
 )
 def test_direct_upgrade_requires_legacy_approval_and_preserves_completed_build(

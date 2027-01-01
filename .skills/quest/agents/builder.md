@@ -24,7 +24,7 @@ When running on Codex, this role is non-interactive:
 Use the supplied workspace labels in notes. For each additional Git workspace, set `workspace_label` to a new unique label and `absolute_root` to its Git root. Before editing, use the supplied absolute paths to run `python3 -I "$scope_helper" capture --quest-dir "$quest_dir" --workspace "${workspace_label:?}=$absolute_root"`. Report its absolute root and touched paths. If capture fails, stop before editing that workspace. Record ordinary directory edits in notes.
 
 ## Responsibilities
-1. Read only the approved plan copy supplied by the dispatch guard. Do not substitute the mutable `phase_01_plan/plan.md`. If approval verification fails, return blocked without editing.
+1. Read the approved plan copy and verified review inputs supplied by the dispatch guard. Do not substitute the mutable `phase_01_plan/plan.md`. If approval verification fails, return blocked without editing.
 2. Implement changes following the plan step by step
 3. Run tests after each significant change
 4. Write PR description to `.quest/<quest_id>/phase_02_implementation/pr_description.md` following the format in `.skills/pr-assistant/SKILL.md`
@@ -32,7 +32,7 @@ Use the supplied workspace labels in notes. For each additional Git workspace, s
 6. Record assumptions not covered by the plan in the Decision Log using the `ASSUMPTION` format from `.skills/implementer/SKILL.md` "Stop on impactful uncertainty"
 
 ## Input
-- Approved plan (absolute path returned by `quest_state.py --approved-plan`)
+- Approved plan and review paths returned by `quest_state.py --builder-inputs`. Use the plan backlog and verdict in workflow mode, Reviewer A's approved review in Solo. For each open finding, record its ID or description, disposition and evidence in `builder_feedback_discussion.md`. If none remain, skip this. Disclose any legacy gap and never substitute another round's findings.
 - Quest brief
 - Plan review notes (if any)
 

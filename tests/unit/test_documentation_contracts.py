@@ -256,11 +256,13 @@ def test_solo_automatic_refinement_has_an_explicit_workflow_only_free_order() ->
     solo_end = workflow.index("- **UI work:**", solo_start)
     solo_order = workflow[solo_start:solo_end]
 
-    assert "snapshot --quest-dir .quest/<id> --iteration <N>" in solo_order
-    assert "cleanup-current --quest-dir .quest/<id> --iteration <N>" in solo_order
-    assert "Increment state once from `N` to `N+1`" in solo_order
-    assert "Prepare Planner outputs" in solo_order
-    assert "Dispatch Planner" in solo_order
+    snapshot = solo_order.index("snapshot --quest-dir .quest/<id> --iteration <N>")
+    advance = solo_order.index("advance-solo --quest-dir .quest/<id> --iteration <N>")
+    prepare = solo_order.index("Prepare Planner outputs")
+    assert snapshot < advance < prepare < solo_order.index("Dispatch Planner")
+    assert "cleanup-current" not in solo_order
+    assert "--plan-iteration" not in solo_order
+    assert "review_plan-reviewer-a.md" in solo_order
     assert "skips `publish-refinement` and `verify-refinement`" in solo_order
     assert "never requires Arbiter artifacts" in solo_order
 

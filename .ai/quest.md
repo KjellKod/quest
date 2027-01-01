@@ -68,6 +68,10 @@ After plan approval, Quest presents a concise executive summary before build sta
 
 ### One Build decision for one reviewed plan
 
+In Solo, Reviewer A can request a revised plan or approve it for presentation. Older Solo approvals addressed to the Arbiter still work. Full mode keeps both plan reviewers and the Arbiter.
+
+Build checks the approved round's review inputs on every dispatch. The builder addresses outstanding items from the plan backlog and verdict (Solo uses Reviewer A's review). Code reviewers check the dispositions in the builder notes. Older approvals without a binding use identifiable current inputs when available and disclose any gap.
+
 The summary and builder use the same fixed plan copy. Quest records its digest, iteration, answer, source and time. Choosing Build approves that copy once; no second confirmation follows. A bare yes in the first presentation menu selects walkthrough. Finishing walkthrough or Sharpen is not consent. A refusal or unclear reply survives resume and blocks automatic Build until explicit approval.
 
 The state transition and every builder dispatch check the approved copy and live plan. Changed content returns to planning and review, then requires explicit approval. Older runs paused before Build without recorded approval show the summary and ask once. Completed implementation is preserved. Owner-authorized automation applies only when no refusal, unresolved reply or reconfirmation requirement exists.
