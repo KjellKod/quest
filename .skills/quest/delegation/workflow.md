@@ -373,10 +373,11 @@ Walkthrough changes, Sharpen revisions, Build-gate rejection, and resumed instru
    `python3 scripts/quest_state.py --quest-dir .quest/<id> --record-user-replan-feedback --source <walkthrough|sharpen|build_gate|resume_instruction> --feedback-file <prepared-input-file> --expect-phase <current>`
 4. Perform the explicit validated transition:
    `python3 scripts/quest_state.py --quest-dir .quest/<id> --transition plan --status in_progress --expect-phase <current>`
+5. The transition leaves the counter at `N`. Before routing or preparing Planner, including on resume, read `user_replan.requested_plan_iteration` from the planning request. Only if the counter still equals its source iteration, run `python3 scripts/quest_state.py --quest-dir .quest/<id> --plan-iteration <N+1>` with the recorded target. If already there or later, keep the current iteration.
 
 Never use `--phase`, never hand-edit `state.json`, and never treat a pre-existing `user_feedback.md` as authorization. The helper owns canonical feedback, generation, approval invalidation, and audit history. A human request is allowed when `plan_iteration` equals the automatic cap. The cap still stops another automatic Arbiter-driven iteration.
 
-The human path deliberately does not call `cleanup-current`. Current-generation identity checks prevent old handoffs from satisfying a gate. Planner, reviewer, and Arbiter preparation replace their own canonical outputs, while decision-specific findings, backlog, or refinement binding are republished before the next snapshot can require them. The automatic path still uses `cleanup-current` because it immediately re-enters Planner without a human lifecycle marker.
+The human path deliberately does not call `cleanup-current`. Current-generation identity checks prevent old handoffs from satisfying a gate. Planner, reviewer, and Arbiter preparation replace their own canonical outputs, while decision-specific findings, backlog, or refinement binding are republished before the next snapshot can require them. Automatic workflow refinement uses `cleanup-current`. Solo uses `advance-solo` for cleanup and advancement together.
 
 ### Step 0: Resume Check
 

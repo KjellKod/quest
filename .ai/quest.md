@@ -88,6 +88,8 @@ python3 scripts/quest_state.py --quest-dir .quest/<id> --record-user-replan-feed
 python3 scripts/quest_state.py --quest-dir .quest/<id> --transition plan --status in_progress --expect-phase <current>
 ```
 
+The transition leaves the counter at `N`. Before routing or preparing Planner, including on resume, read `user_replan.requested_plan_iteration` from the planning request. Only if the counter still equals its source iteration, run `python3 scripts/quest_state.py --quest-dir .quest/<id> --plan-iteration <N+1>` with the recorded target. If already there or later, keep the current iteration.
+
 `<current>` may be `plan`, `plan_reviewed`, `presenting`, `presentation_complete`, or `building` when dispatch is still pending. Use `resume_instruction` for the last case. Completed builder work continues to review and is not reset. The helper records current non-empty feedback before transition, invalidates prior approval, and binds the request to iteration `N+1`. Do not write canonical `user_feedback.md`, hand-edit state, or use `--phase`. The normal review, arbitration in workflow mode, presentation, and human approval gates run again. Solo mode does not require workflow-only Arbiter artifacts.
 
 ## Full Flow

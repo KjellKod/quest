@@ -163,6 +163,14 @@ def test_human_replan_entry_points_share_one_documented_contract() -> None:
     assert "Current-generation identity checks prevent old handoffs" in workflow
     assert workflow.index(exact_commands[0]) < workflow.index(exact_commands[1])
     assert workflow.index(exact_commands[1]) < workflow.index(exact_commands[2])
+    for document in (workflow, _read(".ai/quest.md")):
+        start = document.index(exact_commands[2])
+        human_resume = document[start : document.index("\n##", start)]
+        assert "user_replan.requested_plan_iteration" in human_resume
+        assert (
+            "quest_state.py --quest-dir .quest/<id> --plan-iteration <N+1>"
+            in human_resume
+        )
 
 
 def test_plan_role_dispatches_inject_resolved_current_identity() -> None:
