@@ -26,6 +26,24 @@ from quest_runtime.state import (
 )
 
 
+def publish_review(quest: Path):
+    from test_plan_iteration_lifecycle import _handoff, _write_json
+
+    state = json.loads((quest / "state.json").read_text())
+    phase = quest / "phase_01_plan"
+    request = state.get("user_replan")
+    for role in ("plan-reviewer-a", "plan-reviewer-b", "arbiter"):
+        data = _handoff(
+            "builder" if role == "arbiter" else "arbiter", state["plan_iteration"]
+        )
+        data["user_replan_generation"] = (
+            request.get("generation") if isinstance(request, dict) else None
+        )
+        _write_json(phase / f"handoff_{role}.json", data)
+    _write_json(phase / "review_backlog.json", {"phase": "plan", "items": []})
+    (phase / "arbiter_verdict.md").write_text("Approved.")
+
+
 def make_quest(tmp_path: Path, phase: str = "presentation_complete") -> Path:
     quest = tmp_path / ".quest" / "example"
     quest.mkdir(parents=True)
@@ -135,6 +153,7 @@ def test_review_transition_freezes_before_presentation_and_allows_owner_automati
     config = tmp_path / ".ai/allowlist.json"
     config.parent.mkdir()
     config.write_text(json.dumps({"auto_approve_phases": {"implementation": True}}))
+    publish_review(quest)
     transition_state(quest, target_phase="plan_reviewed", expected_phase="plan")
     transition_state(quest, target_phase="presenting", expected_phase="plan_reviewed")
     transition_state(
@@ -167,6 +186,7 @@ def test_reviewed_copy_cannot_be_replaced_by_editing_live_plan_before_presentati
 ):
 
     quest = make_quest(tmp_path, phase="plan")
+    publish_review(quest)
     reviewed = transition_state(
         quest, target_phase="plan_reviewed", expected_phase="plan"
     )
@@ -222,6 +242,7 @@ def test_new_review_after_refusal_requires_explicit_answer(tmp_path):
     state.update(phase="plan", plan_iteration=2)
     path.write_text(json.dumps(state))
     (quest / "phase_01_plan/plan.md").write_text("Reviewed revised plan.\n")
+    publish_review(quest)
     transition_state(quest, target_phase="plan_reviewed", expected_phase="plan")
     transition_state(quest, target_phase="presenting", expected_phase="plan_reviewed")
     transition_state(
@@ -243,6 +264,7 @@ def test_automation_cannot_borrow_permissions_from_current_source_workspace(
         json.dumps({"auto_approve_phases": {"implementation": True}})
     )
     monkeypatch.chdir(other)
+    publish_review(quest)
     transition_state(quest, target_phase="plan_reviewed", expected_phase="plan")
     transition_state(quest, target_phase="presenting", expected_phase="plan_reviewed")
     transition_state(
@@ -344,6 +366,7 @@ def test_both_runners_receive_same_frozen_plan_and_retry_rechecks_live_plan(
 ):
 
     quest = make_quest(tmp_path)
+    publish_review(quest)
     frozen = Path(prepare(quest)["build_approval"]["plan_path"])
     answer(quest)
     transition_state(
@@ -400,6 +423,9 @@ def test_both_runners_receive_same_frozen_plan_and_retry_rechecks_live_plan(
         == f"Approved Build plan: {frozen}"
     )
     assert frozen.read_bytes() == (quest / "phase_01_plan/plan.md").read_bytes()
+    for name in ("review_backlog.json", "arbiter_verdict.md"):
+        path = str(quest / "phase_01_plan" / name)
+        assert path in received[0] and path in capture.read_text()
     before = output.read_bytes()
     (quest / "phase_01_plan/plan.md").write_text("Changed after interruption.\n")
     assert codex.run_codex_role(**codex_args).result_kind == "precondition_failed"
@@ -483,6 +509,7 @@ def test_changed_plan_before_dispatch_can_replan_and_requires_fresh_explicit_con
     assert recorded["approval_invalidated"] is True
     transition_state(quest, target_phase="plan", expected_phase="building")
     update_state(quest, plan_iteration=2)
+    publish_review(quest)
     transition_state(quest, target_phase="plan_reviewed", expected_phase="plan")
     transition_state(quest, target_phase="presenting", expected_phase="plan_reviewed")
     transition_state(
@@ -639,6 +666,7 @@ def test_null_legacy_replan_still_allows_explicit_approval(tmp_path):
     state = json.loads(path.read_text())
     state["user_replan"] = None
     path.write_text(json.dumps(state))
+    publish_review(quest)
     prepare(quest)
     answer(quest)
     transition_state(
@@ -665,3 +693,15 @@ def test_malformed_handoff_status_returns_stable_replan_error(tmp_path, status):
         )
     assert (quest / "state.json").read_bytes() == before
     assert json.loads(handoff.read_text())["status"] == status
+
+
+@pytest.mark.parametrize(
+    "request_data",
+    [False, {}, {"lifecycle": "planning"}, {"lifecycle": "invalid", "generation": 1}],
+)
+def test_plan_review_replan_identity_must_be_valid(tmp_path, request_data):
+    quest = make_quest(tmp_path, phase="plan")
+    update_state(quest, user_replan=request_data)
+    publish_review(quest)
+    with pytest.raises(BuildApprovalError, match="replan_malformed"):
+        transition_state(quest, target_phase="plan_reviewed", expected_phase="plan")

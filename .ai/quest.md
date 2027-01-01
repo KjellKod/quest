@@ -56,17 +56,21 @@ The [model routing guide](../docs/guides/model-routing.md) covers the shipped ma
 ## Plan Phase Flow
 
 ```
-Planner -> [Review A + Review B] -> Arbiter -> approve? -> Builder
-                                                  \-> iterate? -> Planner (loop)
+Full    Planner -> Reviewers A and B -> Arbiter -> presentation or revision
+Solo    Planner -> Reviewer A                   -> presentation or revision
 ```
 
-The Arbiter is the gatekeeper. It enforces KISS, YAGNI, SRP. It prevents nitpick spin. The Planner only sees the Arbiter's synthesized feedback, not raw reviews.
+In Full mode the Arbiter filters out minor suggestions and sends the Planner synthesized feedback. In Solo, Reviewer A sends revisions directly to the Planner. Both modes require Build approval after presentation.
 
 Max iterations controlled by `gates.max_plan_iterations` in allowlist.
 
 After plan approval, Quest presents a concise executive summary before build starts. You can ask for a phase-by-phase walkthrough, proceed directly, or sharpen the plan. Sharpening is an adversarial Q&A pass: Quest challenges assumptions and tradeoffs one question at a time, records what is settled, and either proceeds or sends concrete revisions back into planning. This improves the plan and also gives the orchestrator a more exact understanding of what will be built before implementation begins.
 
 ### One Build decision for one reviewed plan
+
+Older Solo approvals addressed to the Arbiter still work.
+
+Build checks the approved round's review inputs on every dispatch. The builder addresses outstanding items from the plan backlog and verdict (Solo uses Reviewer A's review). Code reviewers check the dispositions in the builder notes. Older approvals without a binding use identifiable current inputs when available and disclose any gap.
 
 The summary and builder use the same fixed plan copy. Quest records its digest, iteration, answer, source and time. Choosing Build approves that copy once; no second confirmation follows. A bare yes in the first presentation menu selects walkthrough. Finishing walkthrough or Sharpen is not consent. A refusal or unclear reply survives resume and blocks automatic Build until explicit approval.
 
@@ -83,6 +87,8 @@ python3 scripts/quest_plan_iteration.py snapshot --quest-dir .quest/<id> --itera
 python3 scripts/quest_state.py --quest-dir .quest/<id> --record-user-replan-feedback --source <walkthrough|sharpen|build_gate|resume_instruction> --feedback-file <prepared-input-file> --expect-phase <current>
 python3 scripts/quest_state.py --quest-dir .quest/<id> --transition plan --status in_progress --expect-phase <current>
 ```
+
+The transition leaves the counter at `N`. Before routing or preparing Planner, including on resume, read `user_replan.requested_plan_iteration` from the planning request. Only if the counter still equals its source iteration, run `python3 scripts/quest_state.py --quest-dir .quest/<id> --plan-iteration <N+1>` with the recorded target. If already there or later, keep the current iteration.
 
 `<current>` may be `plan`, `plan_reviewed`, `presenting`, `presentation_complete`, or `building` when dispatch is still pending. Use `resume_instruction` for the last case. Completed builder work continues to review and is not reset. The helper records current non-empty feedback before transition, invalidates prior approval, and binds the request to iteration `N+1`. Do not write canonical `user_feedback.md`, hand-edit state, or use `--phase`. The normal review, arbitration in workflow mode, presentation, and human approval gates run again. Solo mode does not require workflow-only Arbiter artifacts.
 

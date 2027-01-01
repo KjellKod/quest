@@ -145,8 +145,6 @@ def test_human_replan_entry_points_share_one_documented_contract() -> None:
         "python3 scripts/quest_state.py --quest-dir .quest/<id> --record-user-replan-feedback",
         "python3 scripts/quest_state.py --quest-dir .quest/<id> --transition plan --status in_progress --expect-phase <current>",
     )
-    for command in exact_commands:
-        assert command in workflow
     for source in ("walkthrough", "sharpen", "build_gate", "resume_instruction"):
         assert source in workflow
 
@@ -161,8 +159,17 @@ def test_human_replan_entry_points_share_one_documented_contract() -> None:
     assert "### Next" in workflow
     assert "The human path deliberately does not call `cleanup-current`" in workflow
     assert "Current-generation identity checks prevent old handoffs" in workflow
-    assert workflow.index(exact_commands[0]) < workflow.index(exact_commands[1])
-    assert workflow.index(exact_commands[1]) < workflow.index(exact_commands[2])
+    for document in (workflow, _read(".ai/quest.md")):
+        snapshot, feedback, start = (
+            document.index(command) for command in exact_commands
+        )
+        assert snapshot < feedback < start
+        human_resume = document[start : document.index("\n##", start)]
+        assert "user_replan.requested_plan_iteration" in human_resume
+        assert (
+            "quest_state.py --quest-dir .quest/<id> --plan-iteration <N+1>"
+            in human_resume
+        )
 
 
 def test_plan_role_dispatches_inject_resolved_current_identity() -> None:
@@ -256,11 +263,13 @@ def test_solo_automatic_refinement_has_an_explicit_workflow_only_free_order() ->
     solo_end = workflow.index("- **UI work:**", solo_start)
     solo_order = workflow[solo_start:solo_end]
 
-    assert "snapshot --quest-dir .quest/<id> --iteration <N>" in solo_order
-    assert "cleanup-current --quest-dir .quest/<id> --iteration <N>" in solo_order
-    assert "Increment state once from `N` to `N+1`" in solo_order
-    assert "Prepare Planner outputs" in solo_order
-    assert "Dispatch Planner" in solo_order
+    snapshot = solo_order.index("snapshot --quest-dir .quest/<id> --iteration <N>")
+    advance = solo_order.index("advance-solo --quest-dir .quest/<id> --iteration <N>")
+    prepare = solo_order.index("Prepare Planner outputs")
+    assert snapshot < advance < prepare < solo_order.index("Dispatch Planner")
+    assert "cleanup-current" not in solo_order
+    assert "--plan-iteration" not in solo_order
+    assert "review_plan-reviewer-a.md" in solo_order
     assert "skips `publish-refinement` and `verify-refinement`" in solo_order
     assert "never requires Arbiter artifacts" in solo_order
 

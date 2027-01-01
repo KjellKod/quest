@@ -929,3 +929,17 @@ def test_verify_existing_snapshot_api_uses_archive_only(tmp_path: Path) -> None:
     (plan_dir / "plan.md").unlink()
 
     verify_plan_iteration_snapshot(quest_dir, 1)
+
+
+def test_bootstrap_solo_rejection_can_advance_once(tmp_path):
+    q = tmp_path / "quest"
+    phase = _write_completed_iteration(q, mode="solo", decision="planner")
+    for path in phase.glob("handoff*.json"):
+        data = json.loads(path.read_text())
+        del data["plan_iteration"], data["user_replan_generation"]
+        _write_json(path, data)
+    snapshot_plan_iteration(q, 1)
+    plan_iterations_module.cleanup_current(q, 1, advance_solo=True)
+    assert json.loads((q / "state.json").read_text())["plan_iteration"] == 2
+    with pytest.raises(PlanIterationError, match="iteration_mismatch"):
+        plan_iterations_module.cleanup_current(q, 1, advance_solo=True)

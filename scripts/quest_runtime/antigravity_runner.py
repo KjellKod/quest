@@ -356,12 +356,7 @@ def run_antigravity_role(
 
     if agent == "builder":
         try:
-            prompt = (
-                builder_plan_instruction(
-                    approved_plan(resolved_quest_dir, dispatch=True)
-                )
-                + prompt
-            )
+            prompt = builder_plan_instruction(resolved_quest_dir) + prompt
         except (BuildApprovalError, StateError) as exc:
             return RunResult(
                 exit_code=1,

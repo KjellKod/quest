@@ -164,7 +164,7 @@ Quest mode determines agent dispatch and iteration limits:
 | Code-review arbiter | Yes               | No — single reviewer, nothing to adjudicate |
 | Max fix iterations  | From allowlist gates (default 3) | min(solo.max_fix_iterations, allowlist gates) |
 
-**Solo verdict remapping:** In solo mode, Reviewer A's handoff says `next: "arbiter"` per the reviewer agent contract. The workflow remaps this: when `quest_mode == "solo"` and Reviewer A says `next: "arbiter"`, treat it as `next: "builder"` (approved). Write the remapped value to state for downstream consumers. If Reviewer A says `next: "planner"`, it means revision needed — no remapping.
+**Plan review routing:** Require a complete handoff for the current iteration and replan generation before using a verdict. In Solo, Reviewer A sends approval to `builder` and revision to `planner`. Treat legacy `arbiter` as Solo approval. In workflow mode both reviewers must return `arbiter`. Stop on any other route. Approval here always goes through presentation and Build consent.
 
 ### Hard Phase Gate (No Pre-Build Source Edits)
 
@@ -373,10 +373,11 @@ Walkthrough changes, Sharpen revisions, Build-gate rejection, and resumed instru
    `python3 scripts/quest_state.py --quest-dir .quest/<id> --record-user-replan-feedback --source <walkthrough|sharpen|build_gate|resume_instruction> --feedback-file <prepared-input-file> --expect-phase <current>`
 4. Perform the explicit validated transition:
    `python3 scripts/quest_state.py --quest-dir .quest/<id> --transition plan --status in_progress --expect-phase <current>`
+5. The transition leaves the counter at `N`. Before routing or preparing Planner, including on resume, read `user_replan.requested_plan_iteration` from the planning request. Only if the counter still equals its source iteration, run `python3 scripts/quest_state.py --quest-dir .quest/<id> --plan-iteration <N+1>` with the recorded target. If already there or later, keep the current iteration.
 
 Never use `--phase`, never hand-edit `state.json`, and never treat a pre-existing `user_feedback.md` as authorization. The helper owns canonical feedback, generation, approval invalidation, and audit history. A human request is allowed when `plan_iteration` equals the automatic cap. The cap still stops another automatic Arbiter-driven iteration.
 
-The human path deliberately does not call `cleanup-current`. Current-generation identity checks prevent old handoffs from satisfying a gate. Planner, reviewer, and Arbiter preparation replace their own canonical outputs, while decision-specific findings, backlog, or refinement binding are republished before the next snapshot can require them. The automatic path still uses `cleanup-current` because it immediately re-enters Planner without a human lifecycle marker.
+The human path deliberately does not call `cleanup-current`. Current-generation identity checks prevent old handoffs from satisfying a gate. Planner, reviewer, and Arbiter preparation replace their own canonical outputs, while decision-specific findings, backlog, or refinement binding are republished before the next snapshot can require them. Automatic workflow refinement uses `cleanup-current`. Solo uses `advance-solo` for cleanup and advancement together.
 
 ### Step 0: Resume Check
 
@@ -388,8 +389,9 @@ If the user provides a quest ID matching either supported Quest ID format (`<slu
 2a. **Parked-session check (cold restart):** if `state.json` contains `parked_bg_session`, a Claude role is still waiting on a human answer from a previous session. Before any other routing, re-present the pending questions (read them from that phase's handoff file) and continue the relay: collect the answer, then resume via `python3 scripts/quest_claude_runner.py ... --resume <session_id> --answer-file <answer_file>` per the needs_human relay steps. Do not fresh-dispatch that role, and do not sweep the parked session, while the marker is present.
 3. If the user also provided an instruction, route it (Step 2)
 4. If no instruction, auto-resume based on state:
-   - `phase: plan` + no approval verdict → continue plan phase
-   - `phase: plan` + approved (arbiter verdict in workflow, or reviewer-a verdict with remapped `next: "builder"` in solo; accept legacy `next: "arbiter"` too) → proceed to Step 3.5 (Interactive Presentation)
+   - `phase: plan` with a current Solo rejection, including a sealed rejection interrupted during cleanup, resumes Step 3 item 6 at the refinement gate for that iteration. After advancement use the recorded iteration and its sealed predecessor. Never replay an older decision.
+   - `phase: plan` without a decision resumes the current plan round.
+   - `phase: plan` with approval resumes Step 3 item 6 to validate and bind the published inputs before presentation.
    - `phase: plan_reviewed` → proceed to Step 3.5 (Interactive Presentation)
    - `phase: presenting` → proceed to Step 3.5 (Interactive Presentation)
    - `phase: presentation_complete` → proceed to Step 4, reuse a verified recorded approval or ask once when approval is missing
@@ -447,7 +449,7 @@ Before every Planner, Plan Reviewer, or Arbiter dispatch, read `.quest/<id>/stat
 
 0. **Verify before destructive preparation:** A completed predecessor must already be sealed. For human replans, run the Human Replan Contract before entering this loop. For automatic workflow refinement, use the seven-step order in item 6. `prepare_artifact_files(..., quest_dir=<quest>, role="planner")` verifies sealed `state.plan_iteration - 1` before truncating Planner outputs. Initial iteration 1 is the only predecessor exemption.
 
-1. **Update state:** `plan_iteration += 1`, `status: in_progress`, `last_role: planner_agent`
+1. **Update state:** Initialize a new plan at iteration 1. For refinement or resume use the iteration already set by the transition below or the Human Replan Contract. Never increment a second time. Set `status: in_progress`, `last_role: planner_agent`.
 
 1.5 **Planner startup deferred-backlog scan (exact path match):**
    - Candidate paths come from path-like tokens in `.quest/<id>/quest_brief.md`. Include their exact project-relative paths (including subdirectory prefixes) or absolute paths for outside projects when known. Never match by suffix or by a previous quest’s temporary label.
@@ -464,7 +466,7 @@ Before every Planner, Plan Reviewer, or Arbiter dispatch, read `.quest/<id>/stat
    - Prompt: Reference file paths only, do not embed artifact content:
      - Quest brief: `.quest/<id>/quest_brief.md`
      - Deferred backlog matches (if present): `.quest/<id>/phase_01_plan/deferred_backlog_matches.json`
-     - Arbiter verdict (iteration 2+): `.quest/<id>/phase_01_plan/arbiter_verdict.md`
+     - Automatic refinement only: workflow uses the verified Arbiter verdict. Solo uses the sealed predecessor's `review_plan-reviewer-a.md` and plan. For human replans use current verified user feedback.
      - User feedback (if present): `.quest/<id>/phase_01_plan/user_feedback.md`
      - Current plan identity: `plan_iteration=<resolved integer>; user_replan_generation=<resolved integer|null>`
    - Require the prompt to include:
@@ -519,7 +521,9 @@ Before every Planner, Plan Reviewer, or Arbiter dispatch, read `.quest/<id>/stat
      Do not create Quest artifacts via shell redirection, heredocs, or echo.
 
      End with: ---HANDOFF--- STATUS/ARTIFACTS/NEXT/SUMMARY
-     NEXT: arbiter
+     Quest mode: <resolved quest_mode>. In both JSON and text, return one NEXT value.
+     Workflow: arbiter. Solo: builder to approve, planner if a material issue requires revision.
+     In Solo, clearly identify any open implementation work separately from resolved issues.
    ```
    **Fast mode** (only if `review_mode: fast`):
    ```
@@ -538,7 +542,9 @@ Before every Planner, Plan Reviewer, or Arbiter dispatch, read `.quest/<id>/stat
      Do not create Quest artifacts via shell redirection, heredocs, or echo.
 
      End with: ---HANDOFF--- STATUS/ARTIFACTS/NEXT/SUMMARY
-     NEXT: arbiter
+     Quest mode: <resolved quest_mode>. In both JSON and text, return one NEXT value.
+     Workflow: arbiter. Solo: builder to approve, planner if a material issue requires revision.
+     In Solo, clearly identify any open implementation work separately from resolved issues.
    ```
 
    **Reviewer B** (full and fast modes; Codex runner prompt shown for Claude-led entrypoint only. In Codex-led sessions, dispatch this same prompt through a local Codex subagent with the saved model and effort):
@@ -610,12 +616,12 @@ You are Plan Reviewer B.
 
    **If `quest_mode == "solo"`:** Skip Arbiter entirely. Use Reviewer A's verdict directly with remapping:
    - Read `.quest/<id>/phase_01_plan/handoff_plan-reviewer-a.json`
-   - If `next: "arbiter"` → remap to `next: "builder"` (approved in solo mode)
+   - If `next: "builder"` or legacy `next: "arbiter"`, use the approved route in item 6.
    - If `next: "planner"` → plan needs revision (no remapping)
    - Do not require `review_backlog.json` for the solo transition path.
    - Log: `Plan review: arbiter=skipped (solo mode, using reviewer-a verdict)` to `.quest/<id>/logs/parallelism.log`
 
-   **If `quest_mode == "workflow"` (default):** Read `models.arbiter` from `.quest/<id>/orchestration.json`. Invoke Arbiter through the corresponding runtime:
+   **If `quest_mode == "workflow"` (default):** Require both current reviewers to return `next: "arbiter"` before dispatch. Read `models.arbiter` from `.quest/<id>/orchestration.json`. Invoke Arbiter through the corresponding runtime:
    - Contract-hardening rollout order (required when implementing this behavior): land workflow + helper CLI (`build-backlog --phase`) + runtime `.next` artifact wiring first; trim arbiter output contract second. This prevents transient mismatches during migration.
    - Before the initial Arbiter attempt, remove stale scratch artifacts:
      - `.quest/<id>/phase_01_plan/review_findings.json.next`
@@ -697,10 +703,8 @@ You are Plan Reviewer B.
 
      - In solo mode, Reviewer A's typed `next: planner` decision replaces the Arbiter decision. Run exactly:
        1. `python3 scripts/quest_plan_iteration.py snapshot --quest-dir .quest/<id> --iteration <N>`
-       2. `python3 scripts/quest_plan_iteration.py cleanup-current --quest-dir .quest/<id> --iteration <N>`
-       3. Increment state once from `N` to `N+1` through `quest_state.py --plan-iteration <N+1>`.
-       4. Prepare Planner outputs with explicit quest and role context. This verifies sealed predecessor `N` before truncation.
-       5. Dispatch Planner with current Reviewer A input and typed plan identity.
+       2. `python3 scripts/quest_plan_iteration.py advance-solo --quest-dir .quest/<id> --iteration <N>` verifies the sealed rejection, clears old handoffs and advances once. On interruption check state before retrying. If already at N+1, continue there.
+       3. Prepare Planner outputs with explicit quest and role context. Dispatch Planner with typed identity N+1 and the snapshot's `plan.md` and `review_plan-reviewer-a.md` as read-only inputs.
 
        Solo mode skips `publish-refinement` and `verify-refinement`. It never requires Arbiter artifacts or `refinement_binding.json`.
 
@@ -878,7 +882,7 @@ Repeat capture for newly added roots before editing them, including during fixes
 On resume, never capture today's state as the start of already edited work. Recover missing baselines from reliable evidence (startup history, worktree creation, builder logs). For a verified starting commit use `capture --workspace "api=$api_root" --base <commit>` with the same quest directory. Treat original dirtiness as unknown. If still uncertain, show affected paths, warn that committed changes may be missing and wait for the missing scope. Never reset Build.
 
 2. **Invoke Builder** (entrypoint selected from runtime matrix):
-   - Immediately before **every dispatch**, including a retry after interruption, run `python3 scripts/quest_state.py --quest-dir .quest/<id> --approved-plan`. Stop on failure. Pass the returned absolute path as the sole implementation plan. Native Codex dispatch must run this check before spawning; all builder runners, including an explicitly selected Gemini route, enforce the same check before calling their transport. A prior successful transition is not dispatch approval for changed bytes.
+   - Immediately before **every dispatch**, including a retry after interruption, run `python3 scripts/quest_state.py --quest-dir .quest/<id> --builder-inputs`. Stop on failure. Pass the complete output, including any legacy gap notice. Surface that notice to the user and continue without guessing missing inputs. Native Codex dispatch must run this check before spawning; all builder runners, including an explicitly selected Gemini route, enforce the same check before calling their transport. A prior successful transition is not dispatch approval for changed bytes.
    - Read `models.builder` from `.quest/<id>/orchestration.json`.
    - If builder runtime is Codex, invoke through the matrix entrypoint: local Codex subagent in Codex-led sessions, the Codex runner only in Claude-led sessions.
    - If builder model is Claude, invoke through the Quest Claude runner under either orchestrator.
@@ -886,7 +890,7 @@ On resume, never capture today's state as the start of already edited work. Reco
    - **Artifact preparation** (per Handoff File Polling §5): Resolve and prepare `pr_description.md`, `builder_feedback_discussion.md`, and `handoff.json` in `.quest/<id>/phase_02_implementation/`.
    - Prompt: Reference file paths only, do not embed content:
      - Capture inputs: <absolute scripts/quest_review_scope.py path as scope_helper>, <absolute quest_dir>, <workspace labels mapped to absolute roots>. Supply actual values for this dispatch.
-     - Approved plan: `<absolute path returned by --approved-plan>`
+     - Verified plan and review inputs from `--builder-inputs`. Record the disposition of each open finding in the builder notes. Skip this when none remain.
      - Quest brief: `.quest/<id>/quest_brief.md`
    - Require the prompt to include:
      - If using Codex path: `Read your instructions: .skills/quest/agents/builder.md`
@@ -933,6 +937,8 @@ On resume, never capture today's state as the start of already edited work. Reco
 
 4. **Invoke Code Reviewers:**
 
+   Run `python3 scripts/quest_state.py --quest-dir .quest/<id> --review-inputs` in `reviewing` before each review round. This also works for completed legacy builds without approval records. Stop on verification failure. Include only verified paths or the legacy gap notice below.
+
    **If `quest_mode == "solo"`:** Invoke ONLY Reviewer A. Skip Reviewer B entirely. Log: `Code review: dispatched=single (solo mode)` to `.quest/<id>/logs/parallelism.log`.
 
    **If `quest_mode == "workflow"` (default):** Invoke BOTH Code Reviewers IN PARALLEL.
@@ -960,6 +966,7 @@ On resume, never capture today's state as the start of already edited work. Reco
      Quest: .quest/<id>/quest_brief.md
      Plan: .quest/<id>/phase_01_plan/plan.md
      Builder notes: .quest/<id>/phase_02_implementation/builder_feedback_discussion.md
+     Approved inputs: <verified paths or legacy notice>. Check each open plan finding against the notes and code. Report unresolved issues in normal findings.
 
      Git evidence: <absolute review_diff.patch> and <absolute review_scope.json>
      Non-Git targets: <each label, absolute root, touched paths and absolute builder/fixer notes paths, or none>
@@ -984,6 +991,7 @@ On resume, never capture today's state as the start of already edited work. Reco
      Quest: .quest/<id>/quest_brief.md
      Plan: .quest/<id>/phase_01_plan/plan.md
      Builder notes: .quest/<id>/phase_02_implementation/builder_feedback_discussion.md
+     Approved inputs: <verified paths or legacy notice>. Check each open plan finding against the notes and code. Report unresolved issues in normal findings.
 
      Git evidence: <absolute review_diff.patch> and <absolute review_scope.json>
      Non-Git targets: <each label, absolute root, touched paths and absolute builder/fixer notes paths, or none>
@@ -1018,6 +1026,7 @@ You are Code Reviewer B.
      Quest: .quest/<id>/quest_brief.md
      Plan: .quest/<id>/phase_01_plan/plan.md
      Builder notes: .quest/<id>/phase_02_implementation/builder_feedback_discussion.md
+     Approved inputs: <verified paths or legacy notice>. Check each open plan finding against the notes and code. Report unresolved issues in normal findings.
 
      Git evidence: <absolute review_diff.patch> and <absolute review_scope.json>
      Non-Git targets: <each label, absolute root, touched paths and absolute builder/fixer notes paths, or none>
@@ -1045,6 +1054,7 @@ You are Code Reviewer B.
      Quest: .quest/<id>/quest_brief.md
      Plan: .quest/<id>/phase_01_plan/plan.md
      Builder notes: .quest/<id>/phase_02_implementation/builder_feedback_discussion.md
+     Approved inputs: <verified paths or legacy notice>. Check each open plan finding against the notes and code. Report unresolved issues in normal findings.
 
      Git evidence: <absolute review_diff.patch> and <absolute review_scope.json>
      Non-Git targets: <each label, absolute root, touched paths and absolute builder/fixer notes paths, or none>

@@ -27,6 +27,7 @@ from pathlib import Path
 from quest_runtime.build_approval import (
     BuildApprovalError,
     approved_plan,
+    builder_plan_instruction,
     prepare_build_approval,
     record_build_answer,
 )
@@ -94,6 +95,8 @@ def parse_args() -> argparse.Namespace:
         "--record-build-answer", choices=("approve", "refuse", "unclear")
     )
     phase_group.add_argument("--approved-plan", action="store_true")
+    phase_group.add_argument("--builder-inputs", action="store_true")
+    phase_group.add_argument("--review-inputs", action="store_true")
 
     parser.add_argument(
         "--source",
@@ -193,7 +196,8 @@ def main() -> int:
         )
         return 1
 
-    if args.prepare_build_approval or args.record_build_answer or args.approved_plan:
+    read_approval = args.approved_plan or args.builder_inputs or args.review_inputs
+    if args.prepare_build_approval or args.record_build_answer or read_approval:
         incompatible = (
             any(
                 value is not None
@@ -216,11 +220,13 @@ def main() -> int:
                 file=sys.stderr,
             )
             return 1
-        if not args.approved_plan and not args.expect_phase:
+        if not read_approval and not args.expect_phase:
             print("Build approval mutations require --expect-phase.", file=sys.stderr)
             return 1
         try:
-            if args.approved_plan:
+            if args.builder_inputs or args.review_inputs:
+                print(builder_plan_instruction(quest_dir, review=args.review_inputs))
+            elif args.approved_plan:
                 print(approved_plan(quest_dir))
             elif args.prepare_build_approval:
                 print(

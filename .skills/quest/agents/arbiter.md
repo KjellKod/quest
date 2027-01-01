@@ -38,7 +38,7 @@ Apply the `AGENTS.md` principles: KISS, YAGNI, SRP, and DRY. Keep only work or f
    - `iterate` — plan needs changes. Provide a focused, prioritized list of issues for the Planner.
    - `approve` — plan is good enough. Proceed to Builder.
 6. Write the verdict to `.quest/<id>/phase_01_plan/arbiter_verdict.md.next`
-7. Synthesize canonical findings from both review markdown artifacts and write the scratch artifact:
+7. On approval the builder receives your verdict and published backlog. Include only outstanding implementation obligations as findings. Exclude resolved or dismissed suggestions. Synthesize canonical findings from both review markdown artifacts and write the scratch artifact:
    - `.quest/<id>/phase_01_plan/review_findings.json.next`
    - If no actionable findings exist, write an empty array (`[]`) instead of skipping the file
 8. On the initial attempt, if you have shell access, validate the scratch findings with `python3 scripts/quest_review_intelligence.py validate-findings --input .quest/<id>/phase_01_plan/review_findings.json.next` and correct every reported contract error.

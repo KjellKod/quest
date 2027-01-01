@@ -38,7 +38,7 @@ from .orchestration import (
     runtime_for_model,
     validate_codex_reasoning_effort,
 )
-from .plan_iterations import PlanIterationError, verify_refinement
+from .plan_iterations import PlanIterationError, plan_review_routes, verify_refinement
 from .review_intelligence import validate_findings
 from .state import StateError, load_state
 
@@ -56,8 +56,6 @@ REQUIRED_CAPABILITIES = (
 )
 NEXT_BY_ROLE: dict[str, tuple[str | None, ...]] = {
     "planner": ("plan_review",),
-    "plan-reviewer-a": ("arbiter",),
-    "plan-reviewer-b": ("arbiter",),
     "arbiter": ("planner", "builder"),
     "builder": ("code_review",),
     "fixer": ("code_review",),
@@ -676,7 +674,9 @@ def _validate_handoff(paths: list[Path], quest_dir: Path, cwd: Path, agent: str)
             "blocked",
         }:
             return "malformed_output"
-        if "next" not in handoff or handoff["next"] not in NEXT_BY_ROLE[agent]:
+        if "next" not in handoff or (
+            agent in NEXT_BY_ROLE and handoff["next"] not in NEXT_BY_ROLE[agent]
+        ):
             return "malformed_output"
         declared = handoff.get("artifacts")
         if (
@@ -688,6 +688,10 @@ def _validate_handoff(paths: list[Path], quest_dir: Path, cwd: Path, agent: str)
             return "malformed_output"
         if agent in {"planner", "plan-reviewer-a", "plan-reviewer-b", "arbiter"}:
             state = load_state(quest_dir)
+            if agent.startswith("plan-reviewer-"):
+                routes = plan_review_routes(agent, state.get("quest_mode"))
+                if handoff["next"] not in routes:
+                    return "malformed_output"
             request = state.get("user_replan")
             generation = (
                 request.get("generation") if isinstance(request, dict) else None
@@ -698,7 +702,11 @@ def _validate_handoff(paths: list[Path], quest_dir: Path, cwd: Path, agent: str)
                 or handoff["user_replan_generation"] != generation
             ):
                 return "malformed_output"
-            if agent == "planner" and state["plan_iteration"] > 1:
+            if (
+                agent == "planner"
+                and state["plan_iteration"] > 1
+                and state.get("quest_mode") != "solo"
+            ):
                 refinement = verify_refinement(quest_dir, state["plan_iteration"])
                 if handoff.get("refinement_source_plan_iteration") != refinement.get(
                     "source_plan_iteration"
@@ -784,9 +792,7 @@ def run_codex_role(
             f"{prompt}"
         )
         if agent == "builder":
-            prompt = (
-                builder_plan_instruction(approved_plan(quest, dispatch=True)) + prompt
-            )
+            prompt = builder_plan_instruction(quest) + prompt
         paths = expected_artifacts_for_role(
             quest, phase, agent, artifact_subset=artifact_subset
         )
